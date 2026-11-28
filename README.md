@@ -1,5 +1,9 @@
 # Mosaico Card — Mercado de Pistas
 
+## Regras do Firestore
+
+O arquivo [firestore.rules](firestore.rules) pertence ao projeto `mosaico-card`. Para publicar apenas essas regras pelo Firebase CLI, use `firebase deploy --only firestore:rules --project mosaico-card` a partir deste repositório. Pelo console, confirme o mesmo ID na [página de regras](https://console.firebase.google.com/project/mosaico-card/firestore/databases/-default-/security/rules).
+
 ## Lugares — 14 de novembro de 2026
 
 Nova versão em [Lugares](lugares/), também disponível na página de escolha. O mestre combina Brasil, regiões brasileiras e continentes e escolhe **Viajante** ou **Geógrafo** para a sala. Os dois perfis usam os mesmos 331 lugares e gabaritos, com 25 pistas por lugar em cada perfil: **16.550 pistas** no catálogo atual. Rios, clima, relevo e paisagens conhecidos também fazem parte do Viajante.
