@@ -11,6 +11,7 @@ assert.match(html, /class="pistas-box mesa-area-pessoal"/);
 assert.match(html, /<small>Tempo:<\/small><strong id="tempo">/);
 assert.match(html, /Vez: <b id="vez">/);
 assert.match(html, /<footer class="credit">M&amp;O<\/footer>/);
+assert.match(html, /© Studio Dragon Games<\/strong><br>Universo MOSAICO<br>Criação e Desenvolvimento<br>Prof\. Mário César Nascimento, PhD e Osana Melo Nascimento/);
 assert.match(html, /case-ovelha\.js/);
 assert.match(html, /cases-nt\.js/);
 assert.match(html, /bank-runtime\.js/);
