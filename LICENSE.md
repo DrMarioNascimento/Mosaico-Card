@@ -4,6 +4,13 @@ Copyright © 2026 Mário César Nascimento e Osana Melo Nascimento. Todos os dir
 
 Revisão documental: 19 de outubro de 2026. Esta revisão confirma a licença proprietária. O repositório não passa a ser código aberto.
 
+
+## Identidade editorial — 14 de dezembro de 2026
+
+**Studio Dragon Games · Universo MOSAICO** — identidade criativa da família MOSAICO. **Criação e Desenvolvimento:** Prof. Mário César Nascimento, PhD e Osana Melo Nascimento.
+
+Esta identificação é exclusivamente editorial. Permanecem os titulares, o escopo, as autorizações, as restrições e os créditos de terceiros definidos neste documento. A marca do estúdio não constitui, por si, nova titularidade ou cessão de direitos.
+
 ## Titularidade
 
 O **Mosaico Card — Mercado de Pistas**, incluindo código, interface, cartas, banco de pautas, textos, imagens, animações, regras, estrutura de jogo, organização didática e demais componentes originais, é projeto autoral de **Mário César Nascimento e Osana Melo Nascimento**.

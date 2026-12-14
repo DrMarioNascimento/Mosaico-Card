@@ -1,5 +1,9 @@
 # Mosaico Card — Cinema & Séries
 
+## Identidade — 14/12/2026
+
+**Studio Dragon Games · Universo MOSAICO** — identidade criativa da família MOSAICO. **Criação e Desenvolvimento:** Prof. Mário César Nascimento, PhD e Osana Melo Nascimento.
+
 ## Manutenção e origem — 19 de outubro de 2026
 
 Esta é a linha Filmes e Séries do Mosaico Card, com documentação e regras próprias. A outra linha é Novo Testamento. A entrada principal apenas permite escolher a experiência; os jogos continuam em desenvolvimento e testes internos, conforme a licença da raiz.

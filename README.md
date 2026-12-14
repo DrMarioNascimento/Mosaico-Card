@@ -1,5 +1,9 @@
 # Mosaico Card — Mercado de Pistas
 
+## Identidade — 14/12/2026
+
+**Studio Dragon Games · Universo MOSAICO** — identidade criativa da família MOSAICO. **Criação e Desenvolvimento:** Prof. Mário César Nascimento, PhD e Osana Melo Nascimento.
+
 ## Regras do Firestore
 
 O arquivo [firestore.rules](firestore.rules) pertence ao projeto `mosaico-card`. Para publicar apenas essas regras pelo Firebase CLI, use `firebase deploy --only firestore:rules --project mosaico-card` a partir deste repositório. Pelo console, confirme o mesmo ID na [página de regras](https://console.firebase.google.com/project/mosaico-card/firestore/databases/-default-/security/rules).

@@ -1,5 +1,9 @@
 # Mosaico Card — Lugares
 
+## Identidade — 14/12/2026
+
+**Studio Dragon Games · Universo MOSAICO** — identidade criativa da família MOSAICO. **Criação e Desenvolvimento:** Prof. Mário César Nascimento, PhD e Osana Melo Nascimento.
+
 Banco ampliado e verificado em 15 de novembro de 2026. [Abrir Lugares](https://mosaico-card.dragongames.dev.br/lugares/).
 
 O mestre escolhe **Viajante** ou **Geógrafo** para a sala e combina Brasil, suas cinco regiões e os seis continentes da convenção utilizada pelo IBGE. O filtro Américas reúne destinos fora do Brasil; o filtro Brasil e suas regiões agrupam os destinos brasileiros. A união de filtros não duplica lugares. Rapa Nui aparece em Américas pela administração chilena e em Oceania pela posição polinésia.
