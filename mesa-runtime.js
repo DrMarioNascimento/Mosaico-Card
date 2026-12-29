@@ -1,6 +1,14 @@
 (function () {
   "use strict";
   const C = window.MC_MESA_CORE;
+  let diferenca = 0;
+  const relogioMesa = () => Date.now() + (local ? 0 : diferenca);
+  function sincronizarPedido(codigo, p, antes, depois) {
+    const hora = p.criado?.toMillis?.();
+    if (!hora || depois - antes > 8000) return;
+    diferenca = Math.round(hora - (antes + depois) / 2);
+    try { sessionStorage.setItem('mc:hora:' + codigo, String(diferenca)); } catch {}
+  }
   const S = window.MC_SALA;
   const $ = q => document.querySelector(q);
   const E = () => window.MC_GAME_ENGINE;
@@ -64,12 +72,13 @@
   async function conectar(forcar) {
     if (!S.codigo || !window.MC_FB.ready || S.telao) return;
     const ref = S.ref(S.codigo);
+    try { diferenca = Number(sessionStorage.getItem('mc:hora:' + S.codigo)) || 0; } catch {}
     const data = await window.MC_FB.db.runTransaction(async tx => {
       const doc = await tx.get(ref); if (!doc.exists) throw new Error("Sala não encontrada.");
       const d = doc.data(); if(S.validarEdicao) S.validarEdicao(d); if (d.ativa === false) throw new Error("Esta sala foi encerrada.");
       const j = C.participante(d, window.MC_FB.uid);
       if (!j) throw new Error("Seu acesso não foi encontrado. Peça ao mestre um código de recuperação.");
-      const agora = Date.now(), p = (d.presencas || {})[j.id];
+      const agora = relogioMesa(), p = (d.presencas || {})[j.id];
       S.playerId = j.id; S.nome = j.nome;
       if (C.presente(p, agora) && p.aba !== aba && !forcar) return { bloqueada: true, documento: d };
       // Retomar depois de uma ausência longa preserva o tempo que restava; não redistribui cartas.
@@ -132,13 +141,13 @@
       if (S.ultimoDoc.autoridade === "mestre" && !S.souMestre()) {
         const p = (S.ultimoDoc.presencas || {})[meuId()];
         if (!p || p.aba !== aba) { ligado = false; return; }
-        const visto = Date.now();
+        const visto = relogioMesa();
         await ref.collection("pulsos").doc(S.uid).set({ aba, visto, ate: visto + C.GRACA });
         return;
       }
       const ativo = await window.MC_FB.db.runTransaction(async tx => {
         const doc = await tx.get(ref); if (!doc.exists) return false;
-        const d = doc.data(), j = C.participante(d, S.uid), agora = Date.now();
+        const d = doc.data(), j = C.participante(d, S.uid), agora = relogioMesa();
         if (!j || d.ativa === false || ((d.presencas || {})[j.id] || {}).aba !== aba) return false;
         if (d.mestre === S.uid) { juntarPulsos(d); verificarAusencias(d, agora); }
         d.presencas[j.id] = { aba, ate: agora + C.GRACA, visto: agora };
@@ -160,7 +169,8 @@
   function juntarPulsos(d) {
     for (const j of d.jogadores) {
       const novo = pulsos[C.dono(j)], atual = (d.presencas || {})[j.id];
-      if (novo && atual && novo.aba === atual.aba && novo.visto > atual.visto) d.presencas[j.id] = novo;
+      if (novo && atual && novo.aba === atual.aba && !atual.saiu &&
+          (novo.visto > atual.visto || atual.visto > relogioMesa() + C.GRACA)) d.presencas[j.id] = novo;
     }
   }
   // Os jogadores enviam intenções. Só a aba ativa do mestre publica o estado canônico.
@@ -168,10 +178,26 @@
   async function pedir(codigo, tipo, payload, id) {
     const uid = window.MC_FB.uid, ref = S.ref(codigo).collection("pedidos").doc(uid);
     id = id || uuid();
-    const anterior = await ref.get();
-    if (!(anterior.exists && anterior.data().id === id)) {
-      await ref.set({ uid, id, tipo, aba, payload: JSON.stringify(payload), criado: firebase.firestore.FieldValue.serverTimestamp() });
-    }
+    const antes = Date.now();
+    const novo = await window.MC_FB.db.runTransaction(async tx => {
+      const anterior = await tx.get(ref);
+      if (anterior.exists) {
+        const pendente = anterior.data();
+        if (pendente.id === id) return false;
+        if (!pendente.resultado) {
+          // Um segundo toque/aba não substitui a escolha ainda sem recibo.
+          if (pendente.tipo === tipo && pendente.payload === JSON.stringify(payload) && tipo !== 'acao') {
+            return pendente.id;
+          }
+          const e = new Error("Há um pedido anterior aguardando o mestre. Aguarde a confirmação e tente novamente.");
+          e.code = "unavailable"; throw e;
+        }
+      }
+      tx.set(ref,{ uid, id, tipo, aba, payload: JSON.stringify(payload), criado: firebase.firestore.FieldValue.serverTimestamp() });
+      return true;
+    });
+    const depois = Date.now();
+    if (typeof novo === 'string') id = novo;
     await new Promise((resolve, reject) => {
       let unsub = () => {}, terminado = false;
       const encerrar = (erro) => { if (terminado) return; terminado = true; clearTimeout(limite); unsub(); erro ? reject(erro) : resolve(); };
@@ -179,6 +205,7 @@
       unsub = ref.onSnapshot(doc => {
         const p = doc.exists && doc.data();
         if (!p || p.id !== id || !p.resultado) return;
+        if (novo === true) sincronizarPedido(codigo, p, antes, depois);
         encerrar(p.resultado.ok ? null : new Error(p.resultado.erro || "A ação não foi aceita."));
       }, encerrar);
       if (terminado) unsub();
@@ -191,8 +218,20 @@
     if (pedidosUnsub) pedidosUnsub();
     if (pulsosUnsub) pulsosUnsub();
     const ref = S.ref(S.codigo);
-    pulsosUnsub = ref.collection("pulsos").onSnapshot(query => {
-      pulsos = {}; query.forEach(doc => { pulsos[doc.id] = doc.data(); });
+    // As renovações passam a valer no relógio do mestre quando confirmadas
+    // pelo servidor. Uma foto inicial de uma aba antiga não renova a presença.
+    let inicial = true;
+    pulsos = {};
+    pulsosUnsub = ref.collection("pulsos").onSnapshot({includeMetadataChanges:true}, query => {
+      if (query.metadata.fromCache) return;
+      for (const mudanca of query.docChanges({includeMetadataChanges:true})) {
+        const doc=mudanca.doc;
+        if (mudanca.type==='removed') { delete pulsos[doc.id]; continue; }
+        if (doc.metadata.hasPendingWrites || inicial || mudanca.type==='removed') continue;
+        const visto = relogioMesa();
+        pulsos[doc.id] = {aba:doc.data().aba,visto,ate:visto+C.GRACA};
+      }
+      inicial = false;
     }, falha);
     pedidosUnsub = ref.collection("pedidos").onSnapshot(query => query.forEach(doc => {
       const p = doc.data(), chavePedido = doc.id + ":" + p.id;
@@ -206,7 +245,7 @@
     await window.MC_FB.db.runTransaction(async tx => {
       const salaDoc = await tx.get(ref), pedidoDoc = await tx.get(pedidoRef);
       if (!salaDoc.exists || !pedidoDoc.exists) return;
-      let d = salaDoc.data(); const p = pedidoDoc.data(), agora = Date.now();
+      let d = salaDoc.data(); const p = pedidoDoc.data(), agora = relogioMesa();
       if (p.id !== id || p.resultado || d.mestre !== S.uid || !ligado || (d.presencas[d.mestre] || {}).aba !== aba) return;
       let erro = "";
       try {
@@ -255,23 +294,27 @@
     if(S.validarEdicao)S.validarEdicao(doc.data());
     return pedir(codigo, 'entrar', { nome, forma });
   }
-  function aguardaMestre() { const d = dadosSala(); return !!(!local && S.online && d && d.autoridade === "mestre" && !C.presente((d.presencas || {})[d.mestre], Date.now())); }
+  function aguardaMestre() { const d = dadosSala(); return !!(!local && S.online && d && d.autoridade === "mestre" && !C.presente((d.presencas || {})[d.mestre], relogioMesa())); }
   function souMestre() { return !!local || S.souMestre(); }
   function meuId() { return local ? "voce" : S.playerId || S.uid; }
   function suaVez() {
     const s = E().state, d = dadosSala(), id = meuId();
-    return !!(d && (local || ligado && navigator.onLine && C.presente((d.presencas || {})[d.mestre], Date.now())) && !ocupado && s.fase === "deal" && !s.pausado && !s.suspensos[id] && !s.escolhas[id] && C.grupo(s, d.ordem).includes(id));
+    return !!(d && (local || ligado && navigator.onLine && C.presente((d.presencas || {})[d.mestre], relogioMesa())) && !ocupado && s.fase === "deal" && !s.pausado && !s.suspensos[id] && !s.escolhas[id] && C.grupo(s, d.ordem).includes(id));
   }
   async function enviar(cmd) {
     if (ocupado) return;
+    if (acaoPendente && acaoPendente.id !== cmd.id) {
+      banner("Confirme a jogada pendente antes de escolher outra.", "Conferir", () => enviar(acaoPendente));
+      return false;
+    }
     ocupado = true; acaoPendente = cmd;
     if (!local) try { sessionStorage.setItem(chave + ":pendente", JSON.stringify(cmd)); } catch (_) {}
     pintar();
     try {
       let data;
       if (local) {
-        local.presencas.voce.ate = Date.now() + C.GRACA;
-        data = C.executar(local, cmd, { uid: "voce", aba, agora: Date.now() }, window.MC_RULES); local = data;
+        local.presencas.voce.ate = relogioMesa() + C.GRACA;
+        data = C.executar(local, cmd, { uid: "voce", aba, agora: relogioMesa() }, window.MC_RULES); local = data;
       } else if (S.ultimoDoc && S.ultimoDoc.autoridade === "mestre" && !S.souMestre()) {
         if (!ligado || !navigator.onLine) throw new Error("Sem conexão. Sua escolha será reenviada ao reconectar.");
         data = await pedir(S.codigo, "acao", cmd, cmd.id);
@@ -280,7 +323,7 @@
         const ref = S.ref(S.codigo);
         data = await window.MC_FB.db.runTransaction(async tx => {
           const doc = await tx.get(ref); if (!doc.exists) throw new Error("Sala não encontrada.");
-          const next = C.executar(doc.data(), cmd, { uid: S.uid, aba, agora: Date.now() }, window.MC_RULES);
+          const next = C.executar(doc.data(), cmd, { uid: S.uid, aba, agora: relogioMesa() }, window.MC_RULES);
           tx.set(ref, next); return next;
         });
       }
@@ -333,13 +376,13 @@
     try {
       await conectar(); if (!ligado) return false;
       const ref = S.ref(S.codigo), dados = E().dados();
-      const novo = C.preparar(payload.snap, Object.assign({}, dados, { partidaId: uuid() }), Date.now());
+      const novo = C.preparar(payload.snap, Object.assign({}, dados, { partidaId: uuid() }), relogioMesa());
       const data = await window.MC_FB.db.runTransaction(async tx => {
         const doc = await tx.get(ref), d = doc.data();
         if (d.mestre !== S.uid || d.fase !== "lobby") throw new Error("A partida já começou. Aguarde a sala sincronizar.");
         if (d.autoridade !== "mestre") throw new Error("Para usar a nova mesa, encerre esta sala antiga e crie outra.");
         if ((d.presencas[S.playerId] || {}).aba !== aba) throw new Error("Use a aba ativa do mestre.");
-        if (d.jogadores.some(j => !j.pronto || !C.presente(d.presencas[j.id], Date.now()))) throw new Error("Aguarde todos os participantes reconectarem antes de começar.");
+        if (d.jogadores.some(j => !j.pronto || !C.presente(d.presencas[j.id], relogioMesa()))) throw new Error("Aguarde todos os participantes reconectarem antes de começar.");
         Object.assign(d, { pautaId: payload.pautaId, fase: payload.fase, ordem: payload.ordem, bankIdentity: payload.bankIdentity, snap: novo, schemaVersion: 3 }); tx.set(ref, d); return d;
       });
       revisao = ""; S.aplicarDoc(data); return true;
@@ -355,7 +398,7 @@
         if (d.fase !== "lobby" || d.mestre !== S.uid) throw new Error("Volte à sala para iniciar a demonstração.");
         if (d.autoridade !== "mestre") throw new Error("Para usar a demonstração, encerre esta sala antiga e crie outra.");
         if (d.jogadores.some(j => !j.pronto)) throw new Error("Aguarde todos confirmarem o nome.");
-        const treino = C.treino(modelo, d.jogadores, d.config, Date.now(), partidaId);
+        const treino = C.treino(modelo, d.jogadores, d.config, relogioMesa(), partidaId);
         Object.assign(d, treino, { fase: "deal", pautaId: null, bankIdentity: null, schemaVersion: 3 }); tx.set(ref, d); return d;
       });
       S.aplicarDoc(data);
@@ -364,8 +407,8 @@
   function iniciarTreinoLocal() {
     ligado = false; S.online = false;
     const jogadores = [{ id: "voce", nome: S.nome || "Você" }];
-    const treino = C.treino(window.MC_CASOS[edicao.demo], jogadores, { modalidade: "classica", tempoPorJogada: 45, duracao: "padrao" }, Date.now(), uuid());
-    local = Object.assign({ jogadores, mestre: "voce", presencas: { voce: { aba, ate: Date.now() + C.GRACA } }, fase: "deal" }, treino);
+    const treino = C.treino(window.MC_CASOS[edicao.demo], jogadores, { modalidade: "classica", tempoPorJogada: 45, duracao: "padrao" }, relogioMesa(), uuid());
+    local = Object.assign({ jogadores, mestre: "voce", presencas: { voce: { aba, ate: relogioMesa() + C.GRACA } }, fase: "deal" }, treino);
     receber(local);
   }
   function receber(d, opcoes) {
@@ -376,7 +419,7 @@
     const mudouFase = E().state.partidaId !== s.partidaId || E().state.fase !== s.fase;
     if (mudouFase) requestAnimationFrame(() => window.scrollTo(0, 0));
     const mudouVez = E().state.partidaId !== s.partidaId || E().state.turnoId !== s.turnoId;
-    if (mudouVez && s.treino) proximoBot = Date.now() + (C.treinoLivre(s) ? 1400 : 8000);
+    if (mudouVez && s.treino) proximoBot = relogioMesa() + (C.treinoLivre(s) ? 1400 : 8000);
     revisao = chaveRev;
     const e = E(), jogadores = s.treino ? s.treinoJogadores : d.jogadores;
     const verbo = e.state.partidaId === s.partidaId && e.state.turnoId === s.turnoId ? e.state.verbo : null;
@@ -402,7 +445,7 @@
   }
   function tick() {
     if (ocupado || !souMestre() || (!local && (!ligado || !navigator.onLine || acaoPendente))) return;
-    const s = E().state, agora = Date.now();
+    const s = E().state, agora = relogioMesa();
     if (!s || s.pausado) return;
     if (s.fase === "deal" && C.grupo(s, dadosSala().ordem).every(id => s.suspensos[id])) { enviar(comando("pular")); return; }
     if (s.treino && s.fase === "deal") {
@@ -536,7 +579,7 @@
     if (box) {
       box.innerHTML = d.jogadores.map(j => {
         const p = (d.presencas || {})[j.id], suspenso = d.snap && d.snap.suspensos && d.snap.suspensos[j.id];
-        const estado = suspenso ? "Suspenso · lugar guardado" : C.presente(p, Date.now()) ? "Conectado" : "Reconectando · lugar guardado";
+        const estado = suspenso ? "Suspenso · lugar guardado" : C.presente(p, relogioMesa()) ? "Conectado" : "Reconectando · lugar guardado";
         return "<li><span>" + esc(j.nome) + " · " + estado + "</span>" + (mestre && j.id !== d.mestre ? "<button type='button' data-recuperar='" + esc(j.id) + "'>Recuperar acesso</button>" + (d.snap && d.snap.protocolo === 3 ? "<button type='button' data-suspender='" + esc(j.id) + "'>" + (suspenso ? "Reativar" : "Suspender vez") + "</button>" : "") : "") + "</li>";
       }).join("");
       box.querySelectorAll("[data-suspender]").forEach(b => b.onclick = () => enviar(comando("suspender", { jogador: b.dataset.suspender })));
@@ -550,7 +593,7 @@
     await window.MC_FB.db.runTransaction(async tx => {
       const doc = await tx.get(ref), d = doc.data();
       if (d.mestre !== S.uid || id === d.mestre || !d.jogadores.some(j => j.id === id)) throw new Error("Somente o mestre pode recuperar um participante.");
-      d.recuperacoes = d.recuperacoes || {}; d.recuperacoes[id] = { hash: resumo, ate: Date.now() + 300000 };
+      d.recuperacoes = d.recuperacoes || {}; d.recuperacoes[id] = { hash: resumo, ate: relogioMesa() + 300000 };
       tx.set(ref, d);
     });
     const el = $("#recuperacao-codigo"); el.hidden = false;

@@ -3,13 +3,65 @@ import { abrir, click, fill, jogar, flush, ate } from './mesa-dom.mjs';
 const clone=x=>JSON.parse(JSON.stringify(x));
 class Servidor {
  constructor(){this.docs=new Map([['config/mestres',{emails:['mestre@example.test']}]]);this.listeners=new Map();this.collectionListeners=new Map();this.fila=Promise.resolve();this.agora=Date.now();}
- ref(path){const server=this;return {path,collection:n=>server.collection(path+'/'+n),
- get:async()=>server.snap(path),set:async data=>server.gravar(path,data),update:async data=>server.gravar(path,{...server.docs.get(path),...data}),
- onSnapshot(fn){const conjunto=server.listeners.get(path)||new Set();conjunto.add(fn);server.listeners.set(path,conjunto);queueMicrotask(()=>fn(server.snap(path)));return()=>conjunto.delete(fn);}};}
- collection(path){const server=this;return {doc:id=>server.ref(path+'/'+id),onSnapshot(fn){const set=server.collectionListeners.get(path)||new Set();set.add(fn);server.collectionListeners.set(path,set);queueMicrotask(()=>fn(server.query(path)));return()=>set.delete(fn);}};}
- query(path){return {forEach:fn=>{for(const [p]of this.docs)if(p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/'))fn({id:p.slice(path.length+1),...this.snap(p)});}};}
- snap(path){return {exists:this.docs.has(path),data:()=>clone(this.docs.get(path))};}
- gravar(path,data){this.docs.set(path,clone(data));for(const fn of this.listeners.get(path)||[])queueMicrotask(()=>fn(this.snap(path)));const col=path.slice(0,path.lastIndexOf('/'));for(const fn of this.collectionListeners.get(col)||[])queueMicrotask(()=>fn(this.query(col)));}
+ // As duas formas do SDK compat usadas pelos jogos: (next, error) e
+ // (opções, next, error). O servidor de teste só emite gravações confirmadas.
+ ouvir(mapa,path,args,ler){
+   const [primeiro,segundo]=args;
+   const opcoes=typeof primeiro==='function'?{}:primeiro;
+   const fn=typeof primeiro==='function'?primeiro:segundo;
+   assert.equal(typeof fn,'function','Ouvinte de snapshot obrigatório');
+   const ouvintes=mapa.get(path)||new Set();
+   let anterior;
+   const entregar=()=>{
+     if(!ouvintes.has(entregar))return;
+     const atual=ler(anterior,opcoes);
+     anterior=atual;
+     fn(atual);
+   };
+   ouvintes.add(entregar);mapa.set(path,ouvintes);
+   queueMicrotask(entregar);
+   return ()=>ouvintes.delete(entregar);
+ }
+ ref(path){return {path,collection:n=>this.collection(path+'/'+n),
+   get:async()=>this.snap(path),set:async data=>this.gravar(path,data),
+   update:async data=>this.gravar(path,{...this.docs.get(path),...data}),
+   onSnapshot:(...args)=>this.ouvir(this.listeners,path,args,()=>this.snap(path))};}
+ collection(path){return {doc:id=>this.ref(path+'/'+id),
+   onSnapshot:(...args)=>this.ouvir(this.collectionListeners,path,args,(anterior,opcoes)=>this.query(path,anterior,opcoes))};}
+ query(path,anterior,opcoes={}){
+   const docs=[...this.docs.keys()].filter(p=>p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/'))
+     .sort().map(p=>this.snap(p));
+   const antes=anterior?.docs||[];
+   const mudancas=[];
+   const ordem=[...antes];
+   for(let i=ordem.length-1;i>=0;i--){
+     if(!docs.some(d=>d.id===ordem[i].id))mudancas.push({type:'removed',doc:ordem.splice(i,1)[0],oldIndex:i,newIndex:-1});
+   }
+   docs.forEach((doc,i)=>{
+     if(ordem[i]?.id!==doc.id){
+       ordem.splice(i,0,doc);mudancas.push({type:'added',doc,oldIndex:-1,newIndex:i});
+     }else if(JSON.stringify(ordem[i].data())!==JSON.stringify(doc.data())){
+       mudancas.push({type:'modified',doc,oldIndex:i,newIndex:i});
+     }
+   });
+   return {docs,size:docs.length,empty:!docs.length,metadata:{fromCache:false,hasPendingWrites:false},
+     forEach:fn=>docs.forEach(doc=>fn(doc)),
+     docChanges(op={}){
+       if(op.includeMetadataChanges)assert.ok(opcoes.includeMetadataChanges,'Metadados não solicitados no ouvinte');
+       return mudancas;
+     }};
+ }
+ snap(path){
+   const existe=this.docs.has(path),dados=existe?clone(this.docs.get(path)):undefined;
+   return {id:path.split('/').at(-1),ref:this.ref(path),exists:existe,
+     metadata:{fromCache:false,hasPendingWrites:false},data:()=>existe?clone(dados):undefined};
+ }
+ gravar(path,data){
+   this.docs.set(path,clone(data));
+   for(const avisar of this.listeners.get(path)||[])queueMicrotask(avisar);
+   const col=path.slice(0,path.lastIndexOf('/'));
+   for(const avisar of this.collectionListeners.get(col)||[])queueMicrotask(avisar);
+ }
  db(){return {collection:n=>({doc:id=>this.ref(n+'/'+id)}),runTransaction:fn=>{const p=this.fila.then(async()=>{const writes=[];const out=await fn({get:async ref=>this.snap(ref.path),set:(ref,d)=>writes.push([ref.path,d]),update:(ref,d,value)=>{const original=this.docs.get(ref.path);if(d?.segments){const [a,b]=d.segments;writes.push([ref.path,{...original,[a]:{...original[a],[b]:value}}]);}else writes.push([ref.path,{...original,...d}]);}});for(const [p,d]of writes)this.gravar(p,d);if(this.falharDepois){this.falharDepois=false;const e=new Error('Resposta de rede perdida');e.code='unavailable';throw e;}return out;});this.fila=p.catch(()=>{});return p;}};}
 }
 // Alternativas de Lugares: uma nova semente por partida, sem mutar o banco.
