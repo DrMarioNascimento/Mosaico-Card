@@ -75,3 +75,7 @@ Partidas completas nas três edições, com quatro aparelhos de celular simulado
 - Menores: "partida padrão" com acento no painel do mestre; pontos do placar sempre com duas casas; o botão Ajuda sobe quando o botão Mestre está na tela.
 
 Não alterado (decisão de regra): com tema muito conhecido os campos fecham no primeiro ciclo e quem joga primeiro leva os campos de maior valor.
+
+## Padrão de volume nas caixas — 01/01/2027
+
+Revisão visual das três edições (abertura, formulário de criar sala, entrada, lobby, mesa, fechamento e apuração). Estavam planas e passaram ao padrão de volume (borda inferior grossa, brilho no topo, sombra, afunda ao toque, contorno dourado quando marcada), tudo em `mesa.css`: Sessão Clássica / Maratonar e modo do Novo Testamento; Filmes / Séries / Top 50; Usar telão; seletor de formato do lobby (era uma caixa creme); alternativas de Arriscar e do fechamento; fichas de Oferecer e Capturar; campos em acordeão de Lugares; lista dos outros jogadores; botão flutuante Mestre. Lista de participantes ganhou relevo; avisos só de leitura ficaram como caixa rebaixada.

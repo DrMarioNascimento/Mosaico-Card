@@ -188,3 +188,59 @@ body[data-assistencia] #deal .tile small::before { color: #0e6a61; }
 body:has(.mestre-float:not([hidden])) #ajuda-sempre { bottom: calc(max(28px, env(safe-area-inset-bottom)) + 60px); }
 /* oferecer: o botão mostra qual pista é */
 .chip .chip-pista { display: block; margin-top: 4px; font-size: 14px; line-height: 1.35; font-weight: 600; text-align: left; white-space: normal; }
+
+/* 1/jan/2027 · padrão de volume nas caixas de escolha (mesmo das caixas de Profundidade das pistas e dos botões de tempo):
+   borda inferior grossa, brilho no topo, sombra embaixo, afunda ao toque e ganha contorno dourado quando marcada. */
+.escolha-formato label, .sessao-op, .telao-toggle {
+  border: 1px solid #6f97a870; border-bottom: 4px solid #081c26; border-radius: 12px;
+  background: linear-gradient(#2a4c5c, #173442 48%, #0e2430);
+  box-shadow: inset 0 1px 0 #ffffff33, 0 5px 10px #0006;
+  transition: transform .08s ease, box-shadow .08s ease, border-color .12s ease;
+}
+.escolha-formato label:active, .sessao-op:active, .telao-toggle:active {
+  transform: translateY(2px); border-bottom-width: 2px; margin-bottom: 10px; box-shadow: inset 0 1px 0 #ffffff22, 0 2px 5px #0006;
+}
+.sessao-op:active, .telao-toggle:active { margin-bottom: 2px; }
+.telao-toggle:active { margin-bottom: 20px; }
+.escolha-formato label:has(input:checked), .sessao-op:has(input:checked), .telao-toggle:has(input:checked) {
+  outline: 0; border-color: #e4c47a; border-bottom-color: #5d4313;
+  background: linear-gradient(var(--btn-ok-top, #3f7f74), var(--btn-ok-mid, #2a5f58) 48%, var(--btn-ok-bot, #1b4541));
+  box-shadow: inset 0 1px 0 #fff5, 0 0 14px #e5c37630, 0 5px 10px #0006;
+}
+.escolha-formato label b, .sessao-op b, .telao-toggle b { color: #f1f8fc; }
+/* lobby: o seletor de formato era uma caixa creme lisa, fora do padrão */
+#lobby-formato select {
+  -webkit-appearance: none; appearance: none; color: #f1f8fc; font-weight: 800; padding: 12px 42px 12px 14px;
+  border: 1px solid #6f97a870; border-bottom: 4px solid #081c26; border-radius: 12px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 12'%3E%3Cpath d='M2 2l8 8 8-8' fill='none' stroke='%23e4c47a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center / 16px 10px, linear-gradient(#2a4c5c, #173442 48%, #0e2430);
+  box-shadow: inset 0 1px 0 #ffffff33, 0 5px 10px #0006;
+}
+#lobby-formato select:active { transform: translateY(2px); border-bottom-width: 2px; }
+#lobby-formato select option { color: #1d2a33; background: #fff; font-weight: 600; }
+/* lista de participantes: cartão em relevo; avisos de leitura: caixa rebaixada (não são botões) */
+.sala-lista { background: linear-gradient(#0d1a24, #050b11); border-bottom: 4px solid #02060a; box-shadow: inset 0 1px 0 #ffffff1f, 0 5px 10px #0006; }
+.lobby-prontidao, .lugares-disponiveis, .lobby-sessao { box-shadow: inset 0 2px 5px #0009, inset 0 -1px 0 #ffffff14; }
+/* dentro da partida: alternativas de resposta, fichas de pista (oferecer e capturar), campos e lista dos jogadores com o mesmo volume */
+#painel .campo-resposta button, #painel .chip, #fechamento-campos button {
+  border: 1px solid #6f97a870; border-bottom: 4px solid #081c26; border-radius: 12px;
+  background: linear-gradient(#2a4c5c, #173442 48%, #0e2430); color: #f1f8fc;
+  box-shadow: inset 0 1px 0 #ffffff33, 0 5px 10px #0006;
+  transition: transform .08s ease, box-shadow .08s ease, border-color .12s ease;
+}
+#painel .campo-resposta button:active:not(:disabled), #painel .chip:active:not(:disabled), #fechamento-campos button:active:not(:disabled) {
+  transform: translateY(2px); border-bottom-width: 2px; box-shadow: inset 0 1px 0 #ffffff22, 0 2px 5px #0006;
+}
+#painel .campo-resposta button.ligado, #fechamento-campos button.ligado {
+  border-color: #e4c47a; border-bottom-color: #5d4313;
+  background: linear-gradient(var(--btn-ok-top, #3aa89c), var(--btn-ok-mid, #1f6f67) 48%, var(--btn-ok-bot, #134843));
+  box-shadow: inset 0 1px 0 #fff5, 0 0 14px #e5c37630, 0 5px 10px #0006;
+}
+#painel .campo-acordeao { border: 1px solid #6f97a870; border-bottom: 4px solid #081c26; background: linear-gradient(#1b3a48, #0f2733); box-shadow: inset 0 1px 0 #ffffff26, 0 5px 10px #0006; }
+#deal #ordem li { border-bottom: 3px solid #081c26; box-shadow: inset 0 1px 0 #ffffff26, 0 3px 7px #0006; background: linear-gradient(#21404e, #112a36); }
+/* botão flutuante do mestre: era uma caixa preta lisa */
+.mestre-float { border: 1px solid #6f97a870; border-bottom: 4px solid #04121a; background: linear-gradient(#2a4c5c, #173442 48%, #0e2430); color: #f1f8fc; box-shadow: inset 0 1px 0 #ffffff33, 0 6px 14px #0009; }
+.mestre-float:active { transform: translateY(2px); border-bottom-width: 2px; }
+/* na vez do jogador o contorno dourado continua avisando o que pode ser tocado, mas sem achatar o botão */
+#deal.vez-do-jogador #painel button[data-act]:not(:disabled) { border-color: #f6d799; border-bottom: 4px solid #6a4c1c; box-shadow: inset 0 1px 0 #fff5, 0 0 10px #eac57755, 0 5px 10px #0006; }
+#deal.vez-do-jogador #painel button[data-act]:not(:disabled):is(:hover, :focus-visible) { box-shadow: inset 0 1px 0 #fff7, 0 0 14px #eac57799, 0 5px 10px #0006; }
+#deal.vez-do-jogador #painel button[data-act]:not(:disabled):active { transform: translateY(2px); border-bottom-width: 2px; box-shadow: inset 0 1px 0 #fff4, 0 0 8px #eac57755, 0 2px 5px #0006; }
