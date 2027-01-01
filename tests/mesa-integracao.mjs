@@ -114,6 +114,112 @@ class Servidor {
  assert.ok(server.consultasSalas.every(q=>q.valor==='convidado'));
  app.close();console.log('ok acesso do mestre após login pelo Google com o mesmo UID');
 }
+// Login direto com o botão Google. O provedor e a rede são simulados.
+{
+ async function testarLogin(edicao,cenario){
+  const server=new Servidor(), app=await abrir(server,edicao,'visitante');
+  const {w,auth}=app, q=sel=>w.document.querySelector(sel);
+  const chamadas=[], cred={providerId:'google.com'}, anonimo=auth.currentUser;
+  let config,botao,alvo;
+  const falha=code=>Object.assign(new Error(code),{code});
+  function autenticar(uid){
+   const email=cenario==='recusada'?'outra@example.test':'mestre@example.test';
+   auth.currentUser={uid,isAnonymous:false,emailVerified:true,email,getIdToken:async()=> 'simulado'};
+   return {user:auth.currentUser};
+  }
+  w.google={accounts:{id:{
+   initialize(opcoes){config=opcoes;},
+   renderButton(elemento,opcoes){alvo=elemento;botao=opcoes;},
+   cancel(){},disableAutoSelect(){}
+  }}};
+  w.firebase.auth.GoogleAuthProvider=class {
+   static credential(token){chamadas.push(['token',token]);return cred;}
+  };
+  anonimo.linkWithCredential=async c=>{
+   chamadas.push(['vincular',c]);
+   if(cenario==='existente')throw falha('auth/credential-already-in-use');
+   if(cenario==='rede')throw falha('auth/network-request-failed');
+   return autenticar('visitante');
+  };
+  auth.signInWithCredential=async c=>{chamadas.push(['entrar',c]);return autenticar('mestre');};
+  auth.signOut=async()=>{auth.currentUser=null;};
+  auth.signInAnonymously=async()=>{auth.currentUser=anonimo;return {user:anonimo};};
+  if(cenario==='negada'){
+   const ref=server.ref.bind(server);
+   server.ref=path=>path==='config/mestres'?{...ref(path),get:async()=>{throw falha('permission-denied');}}:ref(path);
+  }
+  try{
+   click(app,'#btn-abrir-mesa');await flush();
+   assert.ok(config?.client_id && typeof config.callback==='function','Login Google inicializado');
+   assert.equal(config.use_fedcm_for_button,true);
+   assert.equal(config.button_auto_select,false);
+   assert.ok(alvo?.isConnected && botao?.state,'Botão associado à tentativa atual');
+   assert.equal(q('#modal-mestre').hidden,true);
+   assert.deepEqual(chamadas,[],'A abertura do diálogo não escolhe conta');
+   const resposta={credential:'teste',state:botao.state};
+   if(cenario==='cancelada')click(app,'#mcMestreVoltar');
+   config.callback(resposta);await flush();
+   const sucesso=cenario==='novo'||cenario==='existente';
+   if(cenario==='cancelada'){
+    assert.deepEqual(chamadas,[],'Um retorno tardio após Voltar deve ser ignorado');
+    assert.equal(q('#mcMestre'),null);
+   }else{
+    assert.deepEqual(chamadas,[['token','teste'],['vincular',cred],...(cenario==='existente'?[['entrar',cred]]:[])]);
+    if(sucesso){
+     const uid=cenario==='existente'?'mestre':'visitante';
+     assert.equal(w.MC_FB.uid,uid);
+     assert.equal(q('#mcMestre'),null);
+     assert.equal(server.consultasSalas.length,3);
+     assert.ok(server.consultasSalas.every(x=>x.valor===uid));
+    }else{
+     assert.ok(q('#mcMestreErro')?.textContent.trim(),'Falha visível para '+cenario);
+     assert.equal(q('#mcMestreBtn').disabled,false,'A alternativa de acesso deve continuar disponível');
+    }
+   }
+   assert.equal(q('#modal-mestre').hidden,!sucesso,'Configuração protegida em '+cenario);
+   if(!sucesso)assert.deepEqual(server.consultasSalas,[],'Sem limpeza de salas quando o acesso falha');
+   if(cenario==='negada'||cenario==='recusada')assert.equal(auth.currentUser.isAnonymous,true);
+   assert.deepEqual([...server.docs.keys()],['config/mestres'],'O login nunca cria uma sala automaticamente');
+   assert.deepEqual(app.erros,[]);
+  }finally{app.close();}
+ }
+ for(const edicao of ['nt','cinema','lugares'])await testarLogin(edicao,'novo');
+ for(const cenario of ['existente','recusada','negada','cancelada','rede'])await testarLogin('lugares',cenario);
+ console.log('ok login direto nas três edições, conta existente, recusa, permissão, cancelamento e falha de rede');
+}
+
+// Uma aba vazia pode fechar ou permanecer sem resposta. Em ambos os casos deve ser possível tentar de novo.
+{
+ const server=new Servidor(), app=await abrir(server,'lugares','visitante');
+ const {w,auth}=app, q=sel=>w.document.querySelector(sel);
+ try {
+  click(app,'#btn-abrir-mesa');click(app,'#mcMestreBtn');
+  assert.match(q('#mcMestreErro').textContent,/não carregou/);
+  w.firebase.auth.GoogleAuthProvider=class {setCustomParameters(o){assert.equal(o.prompt,'select_account');}};
+  auth.currentUser.linkWithPopup=async()=>{throw {code:'auth/popup-closed-by-user'};};
+  click(app,'#mcMestreBtn');await flush();
+  assert.match(q('#mcMestreErro').textContent,/aba em branco/);
+  assert.equal(q('#mcMestreBtn').disabled,false);
+  let expirar,concluir;
+  const temporizador=w.setTimeout.bind(w);
+  w.setTimeout=(fn,ms,...args)=>ms===15000?(expirar=fn,0):temporizador(fn,ms,...args);
+  auth.currentUser.linkWithPopup=()=>new Promise(resolve=>{concluir=resolve;});
+  click(app,'#mcMestreBtn');
+  assert.equal(q('#mcMestreBtn').disabled,true);
+  expirar();
+  assert.equal(q('#mcMestreBtn').disabled,false);
+  click(app,'#mcMestreVoltar');
+  click(app,'#btn-abrir-mesa');
+  auth.currentUser={uid:'visitante',isAnonymous:false,emailVerified:true,email:'mestre@example.test'};
+  concluir({user:auth.currentUser});await flush();
+  assert.ok(q('#mcMestre'),'O login cancelado não afeta o novo diálogo');
+  assert.equal(q('#modal-mestre').hidden,true);
+  assert.deepEqual(server.consultasSalas,[]);
+  assert.deepEqual(app.erros,[]);
+ }finally{app.close();}
+ console.log('ok SDK ausente, aba fechada, espera sem resposta e cancelamento antes do retorno');
+}
+
 // Alternativas de Lugares: uma nova semente por partida, sem mutar o banco.
 // UUIDs controlados tornam a regressão determinística (o relógio permanece parado).
 {
