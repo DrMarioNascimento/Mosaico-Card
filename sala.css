@@ -66,6 +66,9 @@ input.codigo { text-transform:uppercase; letter-spacing:.28em; font-size:22px; t
   background:linear-gradient(180deg,#163644,#102833);
   border:1px solid #3d6474; border-radius:18px; padding:18px 16px 16px;
   box-shadow:0 18px 40px #000a;
+  /* 1/jan/2027: o formulário é mais alto que a tela do celular; sem isto o começo dele ficava acima da tela, sem rolagem */
+  max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px);
+  overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
 }
 .telao-view { min-height:70dvh; display:flex; flex-direction:column; align-items:stretch; text-align:center; gap:12px; }
 .telao-pauta { padding:16px; text-align:left; }

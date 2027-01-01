@@ -437,7 +437,9 @@
     const nome = pid => pid === id ? "Você" : (jogadores.find(j => j.id === pid) || {}).nome || "Jogador";
     const textoVez = ativos.map(nome).join(" + ");
     if ($("#vez")) $("#vez").textContent = textoVez;
-    if ($("#log")) $("#log").textContent = s.pausado ? s.log : s.resultados[id] || s.log;
+    if ($("#jogador-da-vez")) $("#jogador-da-vez").textContent = "Vez: " + (s.pausado ? "pausada" : textoVez || "—");
+    const comNomes = t => String(t || "").replace(/\{j:([^}]+)\}/g, (_, pid) => { const n = nome(pid); return n === "Você" ? "Você" : n; });
+    if ($("#log")) $("#log").textContent = s.pausado ? s.log : comNomes(s.resultados[id]) || s.log;
     const vezLocal = suaVez();
     const livre = C.treinoLivre(s);
     const passoLocal = s.treino && !livre && vezLocal ? C.passoTreino(s, d.ordem, id) : null;

@@ -62,3 +62,16 @@ Ao abrir qualquer uma das três edições com uma conta de mestre autorizada, o 
 A consulta filtra pelo UID do mestre, paginada em grupos de até 25 salas. Cada gravação normal do mestre registra a atividade no horário do servidor. A conferência leva em conta a criação da sala, a última atividade, as presenças e os pulsos dos jogadores vinculados. Uma aba que continua enviando sinais de presença conserva a sala. Recarregar a página antes do limite permite retomar o jogo.
 
 Uma sala só expira quando o último sinal tem **mais de 60 minutos**. Com 60 minutos exatos, ela permanece. A transação verifica o dono, a edição, a identidade da sala e os pulsos atuais. O Firestore confere o prazo com o relógio do servidor. A limpeza segue a mesma ordem do encerramento manual. O processo usa as cotas normais do Firestore, sem agendador, funções de servidor ou política de TTL. Enquanto o mestre não acessar uma edição, as salas permanecem no banco.
+
+## Correções depois da partida simulada — 01/01/2027
+
+Partidas completas nas três edições, com quatro aparelhos de celular simulados, mostraram problemas de uso. Corrigidos:
+
+- **Formulário de criar sala**: era mais alto que a tela do celular e não rolava; o começo (formato da partida, perfil de Lugares, modo do Novo Testamento) ficava acima da tela. Agora cabe na tela e rola por dentro (`sala.css`).
+- **Oferecer / Consignar / Em cartaz**: cada botão mostra o texto da pista, não só a categoria (`game.js` das três edições).
+- **Pista levada**: quem teve uma pista capturada da mão ou levada da oferta recebe o aviso com o nome de quem levou (`mesa-core.js` grava `{j:id}`; `mesa-runtime.js` troca pelo nome).
+- **"Outros jogadores · Vez"**: passou a mostrar de quem é a vez (`mesa-runtime.js`).
+- **Folha de estilo do Novo Testamento**: `styles.css` importava a base do jsDelivr; agora importa a cópia local `styles-base.css` (mesmo arquivo do commit 07b1a0c). `tests/estrutura.mjs` passou a exigir que nenhuma folha dependa de endereço externo.
+- Menores: "partida padrão" com acento no painel do mestre; pontos do placar sempre com duas casas; o botão Ajuda sobe quando o botão Mestre está na tela.
+
+Não alterado (decisão de regra): com tema muito conhecido os campos fecham no primeiro ciclo e quem joga primeiro leva os campos de maior valor.

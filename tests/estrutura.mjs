@@ -40,7 +40,9 @@ assert.match(game, /calcularTempoTotal/);
 assert.match(game, /width: "24px", height: "24px"/);
 assert.doesNotMatch(game, /vale 4 den/);
 
-assert.match(css, /@import url\("https:\/\/cdn\.jsdelivr\.net\/gh\/DrMarioNascimento\/Mosaico-Card@[0-9a-f]{40}\/styles\.css"\)/);
+// 1/jan/2027: a folha principal passou a ser local; nenhuma folha de estilo do jogo pode depender de endereço externo.
+assert.match(css, /@import url\("styles-base\.css/);
+assert.doesNotMatch(css, /@import url\("https?:/);
 assert.match(css, /@import url\("hud-fix\.css/);
 
 console.log("ok estrutura");

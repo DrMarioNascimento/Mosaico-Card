@@ -182,3 +182,9 @@ body[data-assistencia] #deal .tile small::before { color: #0e6a61; }
 #jogadores-bar > summary > span, #ordem li small, #pistas-toggle small, #score-progress .score-step span, #score-progress .score-total span, #lobby-lista li small, #revelacao-campos .revelacao-campo small, .leque-wrap .area-heading small, .fechamento-tempo small { font-size: 11px; }
 /* Telas de 360 px ou menos: a figura do saldo encolhe para o rótulo não encostar nela. */
 @media(max-width:360px) { #deal .cell-saldo .stash { transform: scale(.6); } #deal .cell-saldo small { letter-spacing: 0; } }
+
+/* 1/jan/2027 */
+/* o botão Mestre ficava por cima do Ajuda na apuração */
+body:has(.mestre-float:not([hidden])) #ajuda-sempre { bottom: calc(max(28px, env(safe-area-inset-bottom)) + 60px); }
+/* oferecer: o botão mostra qual pista é */
+.chip .chip-pista { display: block; margin-top: 4px; font-size: 14px; line-height: 1.35; font-weight: 600; text-align: left; white-space: normal; }

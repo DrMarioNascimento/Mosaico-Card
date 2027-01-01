@@ -1,2 +1,3 @@
-@import url("https://cdn.jsdelivr.net/gh/DrMarioNascimento/Mosaico-Card@07b1a0cf75f91d2aabfb9036bb73284e933f06a3/styles.css");
+/* 1/jan/2027: cópia local da folha que vinha do jsDelivr (mesmo arquivo do commit 07b1a0c); rede que bloqueia o jsDelivr deixava a edição sem visual */
+@import url("styles-base.css?v=1");
 @import url("hud-fix.css?v=hud7");

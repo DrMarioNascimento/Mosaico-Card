@@ -645,6 +645,8 @@
     }));
   }
   function numero(valor) { return Number(valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 }); }
+  // pontos do placar sempre com duas casas, para 3,15 não aparecer ao lado de 14,6
+  function pontos(valor) { return Number(valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function renderRevelacaoCanonica() {
     const fonte = $("#revelacao-fonte"), campos = $("#revelacao-campos"), dente = $("#revelacao-dente");
     if (!fonte || !campos || !dente) return;
@@ -692,7 +694,7 @@
     passos.forEach(function (passo) { if ($(passo[0])) $(passo[0]).textContent = "—"; });
     passos.forEach(function (passo, index) {
       apuracaoTimers.push(setTimeout(function () {
-        if ($(passo[0])) $(passo[0]).textContent = numero(passo[1]);
+        if ($(passo[0])) $(passo[0]).textContent = pontos(passo[1]);
         if (index === passos.length - 1) renderPodio();
       }, 380 * (index + 1)));
     });
@@ -708,12 +710,12 @@
     const top = state.ranking.slice(0, 3);
     if ($("#podio-top3")) {
       $("#podio-top3").innerHTML = [2, 1, 0].filter(function (i) { return top[i]; }).map(function (i) {
-        return "<article class='podio-lugar lugar-" + (i + 1) + "'><small>" + (i + 1) + "º</small><b>" + esc(top[i].nome) + "</b><strong>" + numero(top[i].total) + "</strong></article>";
+        return "<article class='podio-lugar lugar-" + (i + 1) + "'><small>" + (i + 1) + "º</small><b>" + esc(top[i].nome) + "</b><strong>" + pontos(top[i].total) + "</strong></article>";
       }).join("");
     }
     if ($("#ranking-final")) {
       $("#ranking-final").innerHTML = state.ranking.map(function (r, i) {
-        return "<li><span>" + (i + 1) + "º · " + esc(r.nome) + "</span><strong>" + numero(r.total) + "</strong></li>";
+        return "<li><span>" + (i + 1) + "º · " + esc(r.nome) + "</span><strong>" + pontos(r.total) + "</strong></li>";
       }).join("");
     }
   }
@@ -735,7 +737,7 @@
     }
     if (verbo === "consignar") {
       return "<p>Escolha a pista que vai ser oferecida. Quem levá-la paga 2 passagens a você.</p>" + mao(jogador).map(function (id) {
-        return "<button class='chip' type='button' data-act='consignar-ok' data-id='" + esc(id) + "'><small>Pôr em oferta</small>" + esc(peca(id).marca) + "</button>";
+        return "<button class='chip' type='button' data-act='consignar-ok' data-id='" + esc(id) + "'><small>Pôr em oferta · " + esc(peca(id).marca) + "</small><span class='chip-pista'>" + esc(peca(id).texto) + "</span></button>";
       }).join("");
     }
     if (verbo === "arriscar") {

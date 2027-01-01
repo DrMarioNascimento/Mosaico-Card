@@ -196,7 +196,7 @@
     if ($("#sala-n")) $("#sala-n").textContent = String(sala.jogadores.length);
     pintarLista($("#sala-lista"), sala.jogadores);
     if ($("#sala-ritmo-nota")) {
-      $("#sala-ritmo-nota").textContent = "Jogadas de " + sala.config.tempoPorJogada + " s · partida " + sala.config.duracao + (sala.config.telao ? " · com telão" : " · sem telão") + " · " + (window.MC_SESSAO ? window.MC_SESSAO.texto(sessaoDe(sala.config)) : "");
+      $("#sala-ritmo-nota").textContent = "Jogadas de " + sala.config.tempoPorJogada + " s · partida " + ({ curta: "curta", padrao: "padrão", longa: "longa" }[sala.config.duracao] || sala.config.duracao) + (sala.config.telao ? " · com telão" : " · sem telão") + " · " + (window.MC_SESSAO ? window.MC_SESSAO.texto(sessaoDe(sala.config)) : "");
     }
     if ($("#sala-controle")) $("#sala-controle").textContent = sala.fase === "lobby" ? "Os controles serão ativados quando a partida começar." : "O Mestre pode intervir sem alterar as regras de pontuação.";
     if ($("#controle-mestre")) $("#controle-mestre").hidden = !souMestre() || sala.fase === "lobby";

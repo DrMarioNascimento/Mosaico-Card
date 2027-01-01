@@ -174,6 +174,7 @@
     // Prioridade alternada; o recebimento das mensagens não decide quem captura.
     if (s.turnoId % 2 === 0) ids = ids.slice().reverse();
     const fechadosAntes = clone(s.resolvidosGlobais), tentarNovamente = [];
+    const avisos = {}; // quem teve uma pista levada nesta resolução precisa saber ({j:id} vira o nome na tela)
     ids.forEach(id => {
       const cmd = s.escolhas[id];
       if (cmd && cmd.tipo === "resolvido") return;
@@ -204,8 +205,8 @@
           msg = "A outra escolha levou essa pista. Você não pagou. Escolha outra ação.";
           if (!expirar) tentarNovamente.push(id);
         } else {
-          if (item) { s.balaio = s.balaio.filter(b => b.id !== cmd.carta); s.saldosPorJogador[item.dono] += 2; }
-          else s.maosPorJogador[cmd.alvo] = s.maosPorJogador[cmd.alvo].filter(pid => pid !== cmd.carta);
+          if (item) { s.balaio = s.balaio.filter(b => b.id !== cmd.carta); s.saldosPorJogador[item.dono] += 2; avisos[item.dono] = (avisos[item.dono] ? avisos[item.dono] + " " : "") + "{j:" + id + "} levou a pista que você ofereceu: +2."; }
+          else { s.maosPorJogador[cmd.alvo] = s.maosPorJogador[cmd.alvo].filter(pid => pid !== cmd.carta); avisos[cmd.alvo] = (avisos[cmd.alvo] ? avisos[cmd.alvo] + " " : "") + "{j:" + id + "} capturou uma pista da sua mão."; }
           mao.push(cmd.carta); s.saldosPorJogador[id] -= 2;
           msg = "Pista capturada. Custo: 2.";
         }
@@ -234,6 +235,8 @@
         s.treinoUltimaJogada = { jogador: id, tipo: cmd.tipo };
       }
     });
+    // o aviso entra depois do resultado da própria jogada (se a pessoa jogou agora) ou no lugar da mensagem antiga
+    Object.keys(avisos).forEach(alvo => { s.resultados[alvo] = (ids.includes(alvo) && s.resultados[alvo] ? s.resultados[alvo] + " " : "") + avisos[alvo]; });
     if (tentarNovamente.length) {
       ids.forEach(id => { s.escolhas[id] = tentarNovamente.includes(id) ? null : { tipo: "resolvido" }; });
       s.turnoTerminaEm = s.treino ? null : agora + 15000;
