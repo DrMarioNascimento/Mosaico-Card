@@ -123,7 +123,7 @@
       window.MC_SALA.publicarRespostaFinal = function (respostas) {
         if (!window.MC_SALA.codigo || !window.MC_FB.ready || window.MC_SALA.telao) return Promise.resolve(false);
         const uid = window.MC_SALA.uid;
-        const salaRef = window.MC_FB.db.collection("salas-cinema").doc(window.MC_SALA.codigo);
+        const salaRef = window.MC_SALA.ref(window.MC_SALA.codigo);
         return salaRef.get().then(function (doc) {
           if (!doc.exists || doc.data().fase !== "fechamento") throw new Error("O fechamento não está ativo.");
           return salaRef.collection("respostasFinais").doc(uid).set({

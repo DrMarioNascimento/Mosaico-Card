@@ -6,7 +6,7 @@
     f: { emoji: "👩", label: "Bem-vinda" },
     n: { emoji: "👥", label: "Tanto faz" }
   };
-  const CONFIG_PADRAO = { tempoPorJogada: 45, duracao: "padrao", telao: false, sessao: { formatos: ["filme", "serie"], top50: false } };
+  const CONFIG_PADRAO = { edicao: "cinema", tempoPorJogada: 45, duracao: "padrao", telao: false, sessao: { formatos: ["filme", "serie"], top50: false } };
   const COLECAO = "salas-cinema";
   function validarEdicao(data) {
     const edicao=data && data.config && data.config.edicao || 'cinema';
@@ -241,7 +241,12 @@
   function ouvir(cod) {
     if (sala.unsub) sala.unsub();
     sala.unsub = refSala(cod).onSnapshot(function (snap) {
+      if (sala.codigo !== cod) return;
       if (snap.exists) aplicarDoc(snap.data());
+      else if (!snap.metadata?.fromCache) {
+        if (sala.telao) setStatus("#telao-msg", "Esta mesa foi encerrada ou não existe.");
+        else resetarSala("Esta mesa foi encerrada ou não existe.");
+      }
     }, function (e) {
       setStatus(sala.telao ? "#telao-msg" : "#sala-status", "Não foi possível sincronizar a sala. " + (e.code || ""));
     });
@@ -281,6 +286,7 @@
     const tempo = document.querySelector("[data-tempo].on");
     const duracao = document.querySelector("[data-duracao].on");
     return {
+      edicao: "cinema",
       modalidade: document.querySelector("[name=modalidade]:checked")?.value || "classica",
       tempoPorJogada: Number(tempo ? tempo.dataset.tempo : 45),
       duracao: duracao ? duracao.dataset.duracao : "padrao",
@@ -474,11 +480,9 @@
   }
   async function encerrarSala() {
     if (!souMestre() || !sala.codigo) return;
-    if (!window.confirm("Encerrar esta sala para todos os participantes?")) return;
+    if (!window.confirm("Encerrar a sala para todos? O placar, as respostas e os demais dados desta sala serão apagados definitivamente.")) return;
     try {
-      if (sala.ultimoDoc?.autoridade === "mestre") await window.MC_MESA.encerrarSala();
-      else await refSala(sala.codigo).update({ ativa: false, fase: "encerrada" });
-      resetarSala();
+      await window.MC_MESA.encerrarSala();
     }
     catch (e) { setStatus("#sala-status", "Não foi possível encerrar a sala. " + (e.code || e.message || "")); }
   }
@@ -563,6 +567,7 @@
     $("#btn-abrir-telao")?.addEventListener("click", function () { if (sala.codigo) window.open(joinUrl(sala.codigo, true), "mosaico-telao"); });
     $("#btn-lobby-voltar")?.addEventListener("click", function () { if (souMestre()) encerrarSala(); else if (window.MC_MESA) window.MC_MESA.sair(); else resetarSala(); });
     $("#btn-encerrar-sala")?.addEventListener("click", encerrarSala);
+    $("#encerrar-placar")?.addEventListener("click", encerrarSala);
     $("#btn-sala")?.addEventListener("click", function (e) { e.preventDefault(); abrirPainel(); pintarPainel(); });
     $("#btn-mestre-flutuante")?.addEventListener("click", togglePainel);
     $("#sala-fechar")?.addEventListener("click", fecharPainel);

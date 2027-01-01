@@ -4,6 +4,18 @@
 
 **Studio Dragon Games · Universo MOSAICO** — identidade criativa da família MOSAICO. **Criação e Desenvolvimento:** Prof. Mário César Nascimento, PhD e Osana Melo Nascimento.
 
+## Salas por edição — 01/01/2027
+
+| Edição | Coleção do Firestore |
+|---|---|
+| Novo Testamento | `salas-nt` |
+| Filmes e Séries | `salas-cinema` |
+| Lugares | `salas-lugares` |
+
+O mestre abre a sala com a conta Google verificada da lista única `config/mestres.emails`. Os jogadores entram pelo código na edição escolhida ou pelo QR Code do mestre. O mesmo código em outra edição corresponde a outra sala.
+
+No placar, **Voltar à sala** permite jogar novamente com a turma. **Encerrar sala** pede confirmação e apaga a sala, o placar, os pedidos, os registros de presença e as respostas. Fechar a aba ou perder a conexão preserva a sala para a retomada. Se a limpeza for interrompida depois de confirmado o encerramento no servidor, reabra a edição no mesmo navegador com a mesma conta. [Detalhes e testes](docs/mesa-v3.md#salas-por-edição-e-encerramento).
+
 ## Regras do Firestore
 
 O arquivo [firestore.rules](firestore.rules) pertence ao projeto `mosaico-card`. Para publicar apenas essas regras pelo Firebase CLI, use `firebase deploy --only firestore:rules --project mosaico-card` a partir deste repositório. Pelo console, confirme o mesmo ID na [página de regras](https://console.firebase.google.com/project/mosaico-card/firestore/databases/-default-/security/rules).

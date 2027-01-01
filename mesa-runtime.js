@@ -506,6 +506,7 @@
       }
     }
     if (s.fase === "judge") {
+      $("#encerrar-placar").hidden = livre || !S.online || !S.souMestre();
       $("#again").hidden = livre || S.online && !souMestre();
       $("#voltar-demonstracao").hidden = !livre || !souMestre();
       $("#voltar-demonstracao").textContent = local ? "Voltar ao início" : "Voltar à sala";
@@ -525,6 +526,7 @@
     if ($("#lobby-modalidade")) $("#lobby-modalidade").value = S.config.modalidade || "classica";
     if ($("#lobby-modalidade-texto")) $("#lobby-modalidade-texto").textContent = S.config.modalidade === "maratonar" ? "Dois jogadores ao mesmo tempo. Cada um por si." : "Um jogador por vez.";
     if ($("#btn-treino")) $("#btn-treino").hidden = !mestre;
+    if ($("#encerrar-placar")) $("#encerrar-placar").hidden = !mestre || !S.online || C.treinoLivre(E().state);
     if ($("#btn-encerrar-sala")) $("#btn-encerrar-sala").closest("details").hidden = !mestre;
     if ($("#again")) { $("#again").hidden = C.treinoLivre(E().state) || S.online && !mestre; if (S.online) $("#again").textContent = "Voltar à sala"; }
     if ($("#treino-voltar")) $("#treino-voltar").hidden = !souMestre();
@@ -583,18 +585,72 @@
       S.resetar();
     } catch (e) { falha(e); }
   }
+  // A fila guarda só a referência da sala confirmada. Nunca varrer salas por idade.
+  const prefixoLimpeza = chave + ":limpar:";
+  const limpando = new Set();
+  function criacao(d) {
+    const t = d.criado;
+    return t && typeof t.seconds === "number" ? t.seconds + "." + t.nanoseconds : String(t);
+  }
+  async function limparSala(item) {
+    const { codigo, uid, criada } = item;
+    const id = prefixoLimpeza + uid + ":" + codigo;
+    if (!/^[A-Z0-9]{6}$/.test(codigo) || uid !== window.MC_FB.uid || limpando.has(id)) return;
+    limpando.add(id);
+    const ref = S.ref(codigo);
+    try {
+      const doc = await ref.get({ source: "server" });
+      const dados = doc.exists && doc.data();
+      // Um código reutilizado, mesmo pelo mesmo mestre, identifica outra sessão.
+      if (dados && dados.mestre === uid && criacao(dados) === criada && dados.ativa === false && dados.fase === "encerrada") {
+        // Subcoleções não são apagadas com o documento. A sala fechada já rejeita novas jogadas.
+        for (const nome of ["pedidos", "pulsos", "respostasFinais"]) {
+          const consulta = ref.collection(nome).limit(100);
+          for (;;) {
+            const pagina = await consulta.get({ source: "server" });
+            if (pagina.empty) break;
+            const lote = window.MC_FB.db.batch();
+            pagina.forEach(filho => lote.delete(filho.ref));
+            await lote.commit();
+            if (pagina.size < 100) break;
+          }
+        }
+        await ref.delete();
+      }
+      try { localStorage.removeItem(id); } catch (_) {}
+      if (!S.codigo && aviso === "A limpeza da sala está pendente.") banner("");
+    } catch (_) {
+      if (!S.codigo) banner("A limpeza da sala está pendente.", "Tentar novamente", () => limparSala(item));
+    } finally { limpando.delete(id); }
+  }
+  async function retomarLimpezas() {
+    if (!window.MC_FB.ready || !navigator.onLine || S.telao) return;
+    const prefixo = prefixoLimpeza + window.MC_FB.uid + ":";
+    let ids;
+    try { ids = Object.keys(localStorage).filter(id => id.startsWith(prefixo)); } catch (_) { return; }
+    for (const id of ids) {
+      let item;
+      try { item = JSON.parse(localStorage.getItem(id)); } catch (_) { continue; }
+      if (item && id === prefixo + item.codigo) await limparSala(item);
+    }
+  }
   async function encerrarSala() {
-    if (!S.souMestre() || !ligado) throw new Error("Use a aba ativa do mestre para encerrar a sala.");
-    const ref = S.ref(S.codigo);
-    await window.MC_FB.db.runTransaction(async tx => {
+    if (!S.souMestre() || (!ligado && !S.identidadePendente)) throw new Error("Use a aba ativa do mestre para encerrar a sala.");
+    const codigo = S.codigo, uid = S.uid, ref = S.ref(codigo);
+    const item = await window.MC_FB.db.runTransaction(async tx => {
       const doc = await tx.get(ref);
       if (!doc.exists) throw new Error("Sala não encontrada.");
-      const d = doc.data();
-      if (d.mestre !== S.uid || ((d.presencas || {})[d.mestre] || {}).aba !== aba) throw new Error("Use a aba ativa do mestre para encerrar a sala.");
+      const d = doc.data(), presenca = (d.presencas || {})[uid];
+      const antesDaEntrada = S.identidadePendente && !presenca && d.fase === "lobby";
+      if (d.mestre !== uid || !d.ativa || (!antesDaEntrada && (!presenca || presenca.aba !== aba))) throw new Error("Use a aba ativa do mestre para encerrar a sala.");
       d.ativa = false; d.fase = "encerrada";
       if (d.snap) { d.snap.fase = "encerrada"; d.snap.revisao += 1; }
       tx.set(ref, d);
+      return { codigo, uid, criada: criacao(d) };
     });
+    try { localStorage.setItem(prefixoLimpeza + uid + ":" + codigo, JSON.stringify(item)); } catch (_) {}
+    if (S.codigo === codigo) S.resetar("A mesa foi encerrada pelo Mestre.");
+    await limparSala(item);
   }
   window.MC_MESA = { entrar, aguardaMestre, sair, encerrarSala, conectar, esquecer, observarSala, suaVez, acao, confirmarRisco, controle, respostaFinal,
     publicarInicio, iniciarTreinoLocal, receber, tick, pintar, pintarSala };
@@ -626,13 +682,14 @@
     $("#recuperar-enviar").onclick = recuperar;
     $("#recuperar-fechar").onclick = () => $("#recuperar-dialog").close();
     restaurar();
+    retomarLimpezas();
     heartbeat = setInterval(() => { pulso(); pintarSala(); }, 10000);
   });
-  document.addEventListener("mc-fb-ready", () => { if (document.readyState !== "loading") restaurar(); });
+  document.addEventListener("mc-fb-ready", () => { if (document.readyState !== "loading") { restaurar(); retomarLimpezas(); } });
   window.addEventListener("beforeunload", event => {
     if (S.online && ligado && ["deal", "fechamento"].includes(S.fase)) { event.preventDefault(); event.returnValue = ""; }
   });
   window.addEventListener("offline", () => { if (S.online) { banner("Sem conexão. Seu lugar e suas cartas estão guardados. Reconectando…"); pintar(); } });
-  window.addEventListener("online", () => { if (S.codigo && S.online) conectar().catch(falha); });
+  window.addEventListener("online", () => { retomarLimpezas(); if (S.codigo && S.online) conectar().catch(falha); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && S.online) { pulso(); pintar(); } });
 })();

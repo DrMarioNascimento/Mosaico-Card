@@ -3,14 +3,31 @@ import { abrir, click, fill, jogar, flush, ate } from './mesa-dom.mjs';
 const clone=x=>JSON.parse(JSON.stringify(x));
 class Servidor {
  constructor(){this.docs=new Map([['config/mestres',{emails:['mestre@example.test']}]]);this.listeners=new Map();this.collectionListeners=new Map();this.fila=Promise.resolve();this.agora=Date.now();}
- ref(path){const server=this;return {path,collection:n=>server.collection(path+'/'+n),
- get:async()=>server.snap(path),set:async data=>server.gravar(path,data),update:async data=>server.gravar(path,{...server.docs.get(path),...data}),
+ ref(path){const server=this;return {path,id:path.split('/').pop(),collection:n=>server.collection(path+'/'+n),
+ get:async()=>server.snap(path),set:async data=>server.gravar(path,data),update:async data=>server.gravar(path,{...server.docs.get(path),...data}),delete:async()=>server.apagar(path),
  onSnapshot(fn){const conjunto=server.listeners.get(path)||new Set();conjunto.add(fn);server.listeners.set(path,conjunto);queueMicrotask(()=>fn(server.snap(path)));return()=>conjunto.delete(fn);}};}
- collection(path){const server=this;return {doc:id=>server.ref(path+'/'+id),onSnapshot(fn){const set=server.collectionListeners.get(path)||new Set();set.add(fn);server.collectionListeners.set(path,set);queueMicrotask(()=>fn(server.query(path)));return()=>set.delete(fn);}};}
- query(path){return {forEach:fn=>{for(const [p]of this.docs)if(p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/'))fn({id:p.slice(path.length+1),...this.snap(p)});}};}
- snap(path){return {exists:this.docs.has(path),data:()=>clone(this.docs.get(path))};}
- gravar(path,data){this.docs.set(path,clone(data));for(const fn of this.listeners.get(path)||[])queueMicrotask(()=>fn(this.snap(path)));const col=path.slice(0,path.lastIndexOf('/'));for(const fn of this.collectionListeners.get(col)||[])queueMicrotask(()=>fn(this.query(col)));}
- db(){return {collection:n=>({doc:id=>this.ref(n+'/'+id)}),runTransaction:fn=>{const p=this.fila.then(async()=>{const writes=[];const out=await fn({get:async ref=>this.snap(ref.path),set:(ref,d)=>writes.push([ref.path,d]),update:(ref,d,value)=>{const original=this.docs.get(ref.path);if(d?.segments){const [a,b]=d.segments;writes.push([ref.path,{...original,[a]:{...original[a],[b]:value}}]);}else writes.push([ref.path,{...original,...d}]);}});for(const [p,d]of writes)this.gravar(p,d);if(this.falharDepois){this.falharDepois=false;const e=new Error('Resposta de rede perdida');e.code='unavailable';throw e;}return out;});this.fila=p.catch(()=>{});return p;}};}
+ collection(path){const server=this;return {
+   doc:id=>server.ref(path+'/'+id),get:async()=>server.query(path),
+   limit:n=>({get:async()=>server.query(path,n)}),
+   onSnapshot(fn){const set=server.collectionListeners.get(path)||new Set();set.add(fn);server.collectionListeners.set(path,set);queueMicrotask(()=>fn(server.query(path)));return()=>set.delete(fn);}
+ };}
+ query(path,limite=Infinity){
+   const docs=[];
+   for(const p of this.docs.keys()){
+     if(p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/'))docs.push(this.snap(p));
+     if(docs.length>=limite)break;
+   }
+   return {docs,empty:!docs.length,size:docs.length,forEach:fn=>docs.forEach(fn)};
+ }
+ snap(path){const ref=this.ref(path),value=this.docs.get(path);return {id:ref.id,ref,exists:value!==undefined,data:()=>value===undefined?undefined:clone(value)};}
+ notificar(path){for(const fn of this.listeners.get(path)||[])queueMicrotask(()=>fn(this.snap(path)));const col=path.slice(0,path.lastIndexOf('/'));for(const fn of this.collectionListeners.get(col)||[])queueMicrotask(()=>fn(this.query(col)));}
+ gravar(path,data){this.docs.set(path,clone(data));this.notificar(path);}
+ apagar(path){this.docs.delete(path);this.notificar(path);}
+ batch(){
+   const apagar=[];
+   return {delete(ref){apagar.push(ref.path);return this;},commit:async()=>{for(const path of apagar)this.apagar(path);}};
+ }
+ db(){return {collection:n=>this.collection(n),batch:()=>this.batch(),runTransaction:fn=>{const p=this.fila.then(async()=>{const writes=[];const out=await fn({get:async ref=>this.snap(ref.path),set:(ref,d)=>writes.push([ref.path,d]),delete:ref=>writes.push([ref.path,undefined]),update:(ref,d,value)=>{const original=this.docs.get(ref.path);if(d?.segments){const [a,b]=d.segments;writes.push([ref.path,{...original,[a]:{...original[a],[b]:value}}]);}else writes.push([ref.path,{...original,...d}]);}});for(const [p,d]of writes)d===undefined?this.apagar(p):this.gravar(p,d);if(this.falharDepois){this.falharDepois=false;const e=new Error('Resposta de rede perdida');e.code='unavailable';throw e;}return out;});this.fila=p.catch(()=>{});return p;}};}
 }
 // Alternativas de Lugares: uma nova semente por partida, sem mutar o banco.
 // UUIDs controlados tornam a regressão determinística (o relógio permanece parado).
@@ -86,9 +103,21 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  }
  click(master,'#btn-abrir-com-mesa');await flush();fill(master,'#nome','Mestre de teste');click(master,'#btn-entrar-mesa');await flush();
  const codigo=master.w.MC_SALA.codigo;assert.ok(codigo);assert.equal(master.w.MC_SALA.fase,'lobby');
+ const caminho='salas-'+edicao+'/'+codigo;
+ assert.equal(server.docs.get(caminho)?.config.edicao,edicao,'Cada edição cria a sala na própria coleção');
+ assert.equal(player.w.MC_SALA.ref(codigo).path,caminho);
+ assert.ok(master.w.document.querySelector('#lobby-qr svg'),'O convite mostra o QR Code');
+ const qr=master.w.MosaicoQR;
+ let convite;
+ master.w.MosaicoQR={svg(url,opcoes){convite=new URL(url);return qr.svg(url,opcoes);}};
+ master.w.MC_SALA.pintar();
+ master.w.MosaicoQR=qr;
+ assert.equal(convite.pathname,player.w.location.pathname,'O QR abre a edição correta');
+ assert.equal(convite.searchParams.get('sala'),codigo);
  if(edicao==='lugares') {
    const wrong=await abrir(server,'cinema','outra-edicao');click(wrong,'#btn-ir-entrar');fill(wrong,'#nome','Outra versão');fill(wrong,'#cod',codigo);click(wrong,'#btn-entrar-mesa');await flush();
-   assert.match(wrong.w.document.querySelector('#entrar-status').textContent,/Esta sala é de Lugares/);
+   assert.match(wrong.w.document.querySelector('#entrar-status').textContent,/não encontrada|Esta sala é de Lugares/i);
+   assert.equal(wrong.w.MC_SALA.codigo,null);
    assert.equal(master.w.MC_SALA.jogadores.length,1);wrong.close();
  }
 
@@ -195,17 +224,61 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  assert.equal(nova.w.MC_GAME_ENGINE.state.saldosPorJogador.pessoa,saldoDepois);
  const intruso=await abrir(server,edicao,'outra-identidade');click(intruso,'#btn-recuperar');fill(intruso,'#recuperar-token',token);click(intruso,'#recuperar-enviar');await ate(()=>intruso.w.document.querySelector('#recuperar-erro').textContent);await flush();assert.match(intruso.w.document.querySelector('#recuperar-erro').textContent,/inválido|usado/);
  assert.equal(player.w.MC_MESA.suaVez(),false);
- // Encerramento preserva a partida, respeita cancelamento e exige a aba ativa do mestre.
+ // A limpeza só pode começar depois da confirmação na aba ativa do mestre.
  await assert.rejects(nova.w.MC_MESA.encerrarSala(),/aba ativa do mestre/);
  const mestreDuplicado=await abrir(server,edicao,'mestre',{storage:master.save().storage,google:true});
  await assert.rejects(mestreDuplicado.w.MC_MESA.encerrarSala(),/aba ativa do mestre/);mestreDuplicado.close();
+ const outra='salas-'+(edicao==='nt'?'cinema':'nt')+'/'+codigo;
+ const vizinha=caminho.slice(0,-6)+(codigo==='ABCDEF'?'UVWXYZ':'ABCDEF');
+ const protegidos=['config/mestres',outra,outra+'/pedidos/pessoa',vizinha,vizinha+'/pulsos/pessoa'];
+ for(const p of protegidos.slice(1))server.docs.set(p,{preservar:true});
+ const antes=protegidos.map(p=>clone(server.docs.get(p)));
+ // Mais de uma página de resultados, inclusive vínculos antigos ausentes do documento principal.
+ for(let i=0;i<105;i++)server.docs.set(caminho+'/pedidos/antigo'+i,{resultado:{ok:true}});
+ server.docs.set(caminho+'/pulsos/antigo',{visto:1});
+ server.docs.set(caminho+'/respostasFinais/antigo',{respostas:{}});
+ const registros=()=>[...server.docs.keys()].filter(p=>p===caminho||p.startsWith(caminho+'/'));
+ const anteriores=registros();
  master.w.confirm=()=>false;click(master,'#btn-encerrar-sala');await flush();assert.equal(master.w.MC_SALA.codigo,codigo);
- master.w.confirm=()=>true;const historico=clone(master.w.MC_GAME_ENGINE.state.maosPorJogador);
+ assert.equal(server.docs.get(caminho).ativa,true);
+ assert.deepEqual(registros(),anteriores,'Cancelar conserva a sala e todos os registros');
+ master.w.confirm=()=>true;
+ const historico=clone(master.w.MC_GAME_ENGINE.state.maosPorJogador);
+ const eventos=[];
+ const parar=server.ref(caminho).onSnapshot(doc=>eventos.push(doc.data()));
  click(master,'#btn-encerrar-sala');await flush();
- const encerrada=server.docs.get((edicao==='nt'?'salas':'salas-cinema')+'/'+codigo);
- assert.equal(encerrada.ativa,false);assert.equal(encerrada.snap.fase,'encerrada');assert.deepEqual(encerrada.snap.maosPorJogador,historico);
+ parar();
+ const encerrada=eventos.find(d=>d?.ativa===false&&d.fase==='encerrada');
+ assert.ok(encerrada,'A mesa recebe o encerramento antes da exclusão');
+ assert.equal(encerrada.snap.fase,'encerrada');assert.deepEqual(encerrada.snap.maosPorJogador,historico);
+ assert.deepEqual(registros(),[],'Sem sala nem subcoleções depois de encerrar');
+ assert.deepEqual(protegidos.map(p=>server.docs.get(p)),antes,'Preserva outras mesas, outras edições e a lista de mestres');
  assert.equal(master.w.MC_SALA.codigo,null);assert.equal(nova.w.MC_SALA.codigo,null);
  nova.close();intruso.close();
  assert.deepEqual(master.erros,[]);assert.deepEqual(player.erros,[]);
  master.close();player.close();console.log('ok integração DOM, sala, treino, refresh, duas abas e relógio — '+(modo||edicao));
+}
+// Uma falha após o encerramento deixa a sala bloqueada e uma referência para nova tentativa.
+{
+ const server=new Servidor(), mestre=await abrir(server,'cinema','mestre',{google:true});
+ click(mestre,'#btn-abrir-mesa');await flush();click(mestre,'#btn-abrir-com-mesa');await flush();
+ fill(mestre,'#nome','Mestre');click(mestre,'#btn-entrar-mesa');await flush();
+ const codigo=mestre.w.MC_SALA.codigo, path='salas-cinema/'+codigo;
+ server.docs.set(path+'/pedidos/primeiro',{resultado:{ok:true}});
+ const batch=server.batch.bind(server);
+ server.batch=()=>({...batch(),commit:async()=>{throw Error('Interrupção simulada');}});
+ click(mestre,'#btn-lobby-voltar');await flush();
+ const salvo=mestre.save();
+ assert.equal(server.docs.get(path).ativa,false);
+ assert.ok(server.docs.has(path+'/pedidos/primeiro'));
+ assert.ok(Object.keys(salvo.storage).some(k=>k.endsWith(':limpar:mestre:'+codigo)));
+ mestre.close();server.batch=batch;
+ const retorno=await abrir(server,'cinema','mestre',salvo);await flush();
+ assert.equal(server.docs.has(path),false);assert.equal(server.docs.has(path+'/pedidos/primeiro'),false);
+ assert.ok(!Object.keys(retorno.save().storage).some(k=>k.includes(':limpar:')));retorno.close();
+ // Uma tentativa antiga não apaga uma sala posterior com o mesmo código.
+ server.docs.set(path,{codigo,mestre:'mestre',criado:server.agora+1000,ativa:false,fase:'encerrada'});
+ const repetido=await abrir(server,'cinema','mestre',salvo);await flush();
+ assert.ok(server.docs.has(path));repetido.close();
+ console.log('ok recuperação da limpeza após interrupção e proteção de código reutilizado');
 }

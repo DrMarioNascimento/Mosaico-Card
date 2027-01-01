@@ -39,8 +39,18 @@ Em outro aparelho, o mestre gera token aleatório de 128 bits, válido por 5 min
 
 ## Publicação e limites
 
-Publicar primeiro `firestore.rules`, que preserva salas legadas, e depois o frontend. Não mudar o plano Spark nem as identidades autorizadas. As regras são um protótipo validado para este fluxo conduzido por mestre; revisar novamente antes de uma abertura ampla ao público, principalmente a retirada do contrato legado e limites de uso por sala. Testes no emulador não substituem latência, suspensão de aplicativo e conectividade de celulares físicos.
+Publicar primeiro `firestore.rules` e depois o frontend. Não mudar o plano Spark nem as identidades autorizadas. As regras são um protótipo validado para este fluxo conduzido por mestre; revisar novamente antes de uma abertura ampla ao público, principalmente a retirada do contrato legado e limites de uso por sala. Testes no emulador não substituem latência, suspensão de aplicativo e conectividade de celulares físicos.
 
 ## Lugares — 14 de novembro de 2026
 
-A edição Lugares utiliza a identidade própria `mc:sessao:v3:lugares`, catálogo com perfil incorporado ao ID da pauta e seleção territorial por união. As salas usam a infraestrutura já autorizada em `salas-cinema`, discriminadas por `config.edicao`. A entrada pela edição errada é recusada antes do pedido. A lista de mestres e as regras Firestore permanecem as mesmas.
+A edição Lugares utiliza a identidade própria `mc:sessao:v3:lugares`, catálogo com perfil incorporado ao ID da pauta e seleção territorial por união. Até a separação de janeiro de 2027, as salas usavam a infraestrutura já autorizada em `salas-cinema`, discriminadas por `config.edicao`. A entrada pela edição errada é recusada antes do pedido. A lista de mestres e as regras Firestore permanecem as mesmas.
+
+## Salas por edição e encerramento
+
+A partir de 01/01/2027, cada edição usa uma coleção própria. O nome combina `salas-` com o valor de `config.edicao` (`nt`, `cinema` ou `lugares`). As regras exigem a correspondência na criação e impedem mudar a edição. A lista de e-mails verificados em `config/mestres` é única. O código da sala é local à edição. O QR Code inclui o caminho e o código.
+
+- O placar permanece disponível para consulta. Voltar à sala, encerrar uma fase, sair como participante ou perder a conexão mantém a sala.
+- Ao confirmar **Encerrar sala** pelo placar, painel ou lobby, a aba do mestre fecha a mesa em uma transação e desativa novas jogadas. A sala encerrada fica imutável. Os jogadores voltam à abertura.
+- O navegador do mestre remove `pedidos`, `pulsos` e `respostasFinais` em lotes de até 100 documentos. Apaga a sala por último. A exclusão requer o criador autorizado e uma sala inativa na fase `encerrada`.
+- Se a rede cair durante a limpeza, o navegador guarda uma referência local por conta, edição, código e instante de criação. Tenta novamente ao reconectar ou reabrir a edição. Essa rotina depende do navegador e da disponibilidade do armazenamento local. Salas abandonadas sem encerramento permanecem recuperáveis.
+- `npm test` verifica código, QR, cancelamento e isolamento de salas. `npm run test:firebase` executa a integração com contas simuladas das três edições no emulador local do Firestore. A versão do CLI está fixada para compatibilidade com Java 21.

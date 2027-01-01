@@ -56,7 +56,7 @@ assert.match(gameSala, /jogavel\(casoDoBanco\(data\.pautaId\)/);
 assert.match(gameSala, /casoCompativelComMesa\(caso, n\)/);
 assert.match(js, /sortear\(sala\.jogadores\.length, sessaoDe\(sala\.config\)\)/);
 assert.match(js, /const COLECAO = "salas-cinema"/);
-assert.match(gameSala, /collection\("salas-cinema"\)/);
+assert.match(gameSala, /MC_SALA\.ref\(window\.MC_SALA\.codigo\)/);
 assert.doesNotMatch(js + gameSala, /collection\("salas"\)/);
 assert.match(js, /function atualizarSessaoLobby/);
 assert.match(js, /function validarSessaoModal/);

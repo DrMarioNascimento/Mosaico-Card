@@ -8,16 +8,31 @@ firebase.firestore.setLogLevel('silent');
 const ate=async teste=>{for(let n=0;n<750&&!teste();n++)await new Promise(r=>setTimeout(r,20));assert.ok(teste(),'O Firebase não confirmou a operação');};
 const env=await initializeTestEnvironment({projectId:'demo-mosaico-qa',firestore:{host:'127.0.0.1',port:8085,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
 const apps=[];
+const colecoes={nt:'salas-nt',cinema:'salas-cinema',lugares:'salas-lugares'};
+const subcolecoes=['pedidos','pulsos','respostasFinais'];
+const emails=['mestre@example.test','outro-mestre@example.test'];
 try {
  await env.clearFirestore();
- await env.withSecurityRulesDisabled(async c=>c.firestore().doc('config/mestres').set({emails:['mestre@example.test']}));
+ await env.withSecurityRulesDisabled(async c=>c.firestore().doc('config/mestres').set({emails}));
  const master=env.authenticatedContext('mestre',{email:'mestre@example.test',email_verified:true}).firestore();
+ const outroMestre=env.authenticatedContext('outro-mestre',{email:emails[1],email_verified:true}).firestore();
+ const semVerificacao=env.authenticatedContext('mestre',{email:emails[0],email_verified:false}).firestore();
+ const foraDaLista=env.authenticatedContext('mestre',{email:'fora@example.test',email_verified:true}).firestore();
  const player=env.authenticatedContext('pessoa').firestore(),other=env.authenticatedContext('intruso').firestore(),anon=env.unauthenticatedContext().firestore();
- const room={schemaVersion:3,autoridade:'mestre',codigo:'RULES1',mestre:'mestre',criado:firebase.firestore.FieldValue.serverTimestamp(),fase:'lobby',ativa:true,config:{modalidade:'maratonar'},jogadores:[{id:'mestre',nome:'Mestre',forma:'n',pronto:true}],ordem:['mestre'],vinculos:{mestre:'mestre'},presencas:{},snap:null,pautaId:null};
- for(const col of ['salas','salas-cinema']){
+ const modelo={schemaVersion:3,autoridade:'mestre',codigo:'RULES1',mestre:'mestre',criado:firebase.firestore.FieldValue.serverTimestamp(),fase:'lobby',ativa:true,config:{modalidade:'maratonar'},jogadores:[{id:'mestre',nome:'Mestre',forma:'n',pronto:true}],ordem:['mestre'],vinculos:{mestre:'mestre'},presencas:{},snap:null,pautaId:null};
+ await assertFails(master.doc('salas/RULES1').set({...modelo,config:{...modelo.config,edicao:'nt'}}));
+ for(const [edicao,col] of Object.entries(colecoes)){
+  const room={...modelo,config:{...modelo.config,edicao}};
   const path=col+'/RULES1';
+  const errada=edicao==='cinema'?'lugares':'cinema';
+  await assertFails(semVerificacao.doc(path).set(room));
+  await assertFails(foraDaLista.doc(path).set(room));
+  await assertFails(master.doc(path).set({...room,config:{...room.config,edicao:errada}}));
   await assertFails(player.doc(path).set(room));
   await assertSucceeds(master.doc(path).set(room));
+  await assertSucceeds(player.doc(path).get());
+  await assertFails(master.doc(path).update({'config.edicao':errada}));
+  await assertFails(master.doc(path).delete());
   await assertFails(anon.doc(path).get());await assertFails(player.collection(col).get());
   await assertFails(player.doc(path).update({config:{modalidade:'classica'}}));
   await assertFails(player.doc(path).update({snap:{protocolo:3,fase:'deal'},fase:'deal'}));
@@ -59,20 +74,39 @@ try {
   await assertFails(player.doc(col+'/ORFAO1/pedidos/pessoa').set(pedido));
   await assertFails(player.doc(path+'/respostasFinais/pessoa').set({jogadorId:'pessoa',respostas:{}}));
   await assertFails(player.doc(path).delete());
+  for(const nome of ['pedidos','pulsos'])await assertFails(master.doc(path+'/'+nome+'/pessoa').delete());
+  await assertSucceeds(master.doc(path).update({ativa:false,fase:'encerrada'}));
+  await assertFails(master.doc(path).update({ativa:true,fase:'lobby'}));
+  await assertFails(foraDaLista.doc(path).delete());
+  await assertFails(player.doc(path+'/pedidos/pessoa').set(pedido));
+  await assertFails(player.doc(path+'/pulsos/pessoa').set(p));
+  for(const nome of ['pedidos','pulsos']){
+   const filho=path+'/'+nome+'/pessoa';
+   await assertFails(player.doc(filho).delete());
+   await assertFails(outroMestre.doc(filho).delete());
+   await assertSucceeds(master.doc(filho).delete());
+  }
+  await assertFails(player.doc(path).delete());
+  await assertFails(outroMestre.doc(path).delete());
+  await assertSucceeds(master.doc(path).delete());
  }
  await assertSucceeds(master.doc('config/mestres').get());
  await assertFails(player.doc('config/mestres').get());
  await assertFails(player.doc('config/mestres').set({emails:['pessoa@example.test']}));
- console.log('ok regras reais: papéis, presença, pedidos privados, limites, campos imutáveis e isolamento');
+ console.log('ok regras reais: três coleções, mestres, presença, pedidos privados, campos imutáveis e exclusão restrita ao dono após o encerramento');
  // Scripts reais das três edições, quatro clientes independentes, SDK Firestore real contra o emulador.
  // O SDK roda no realm Node; converte somente objetos literais vindos do JSDOM.
  const normal=x=>Array.isArray(x)?Array.from(x,normal):x&&x.constructor?.name==='Object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,normal(v)])):x;
  const bridge=(db,uid)=>{
-  const ref=r=>({_ref:r,get:()=>r.get(),set:d=>r.set(normal(d)),update:d=>r.update(normal(d)),onSnapshot:(...a)=>r.onSnapshot(...a),collection:n=>col(r.collection(n))});
-  const col=c=>({doc:id=>ref(c.doc(id)),onSnapshot:(...a)=>c.onSnapshot(...a)});
-  return {doc:p=>ref(db.doc(p)),collection:n=>col(db.collection(n)),runTransaction:fn=>{
+  const ref=r=>({_ref:r,id:r.id,path:r.path,get:opts=>r.get(normal(opts)),set:d=>r.set(normal(d)),update:d=>r.update(normal(d)),delete:()=>r.delete(),onSnapshot:(...a)=>r.onSnapshot(...a),collection:n=>col(r.collection(n))});
+  const col=c=>({doc:id=>ref(c.doc(id)),limit:n=>col(c.limit(n)),get:opts=>c.get(normal(opts)),onSnapshot:(...a)=>c.onSnapshot(...a)});
+  const batch=()=>{
+   const b=db.batch();
+   return {delete(r){b.delete(r._ref||r);return this;},commit:()=>b.commit()};
+  };
+  return {doc:p=>ref(db.doc(p)),collection:n=>col(db.collection(n)),batch,runTransaction:fn=>{
    let antes=null, escrito=null;
-   return db.runTransaction(tx=>fn({get:async r=>{const snap=await tx.get(r._ref);if(snap.exists&&snap.data().codigo)antes=JSON.parse(JSON.stringify(snap.data()));return snap;},set:(r,d)=>{if(d.codigo)escrito=JSON.parse(JSON.stringify(d));return tx.set(r._ref,normal(d));},update:(r,...args)=>{if(args[0]?.presencas)escrito={presencas:JSON.parse(JSON.stringify(args[0].presencas))};if(args.length===2&&args[0] instanceof firebase.firestore.FieldPath)escrito={presencas:{[uid]:JSON.parse(JSON.stringify(args[1]))}};return tx.update(r._ref,...args.map(normal));}})).catch(e=>{
+   return db.runTransaction(tx=>fn({get:async r=>{const snap=await tx.get(r._ref);if(snap.exists&&snap.data().codigo)antes=JSON.parse(JSON.stringify(snap.data()));return snap;},delete:r=>tx.delete(r._ref||r),set:(r,d)=>{if(d.codigo)escrito=JSON.parse(JSON.stringify(d));return tx.set(r._ref,normal(d));},update:(r,...args)=>{if(args[0]?.presencas)escrito={presencas:JSON.parse(JSON.stringify(args[0].presencas))};if(args.length===2&&args[0] instanceof firebase.firestore.FieldPath)escrito={presencas:{[uid]:JSON.parse(JSON.stringify(args[1]))}};return tx.update(r._ref,...args.map(normal));}})).catch(e=>{
     console.error('TRANSACTION',uid,e.message,JSON.stringify({fase:antes?.fase,ativa:antes?.ativa,vinculo:antes?.vinculos?.[uid],antes:Object.keys(antes?.presencas||{}),depois:Object.keys(escrito?.presencas||{}),presenca:escrito?.presencas?.[antes?.vinculos?.[uid]]}));throw e;
    });
   }};
@@ -86,7 +120,8 @@ try {
   m.w.document.querySelector('[name=modalidade][value=maratonar]').checked=true;
   click(m,'#btn-abrir-com-mesa');await ate(()=>m.w.MC_SALA.codigo || m.w.document.querySelector('#mestre-status').textContent);assert.ok(m.w.MC_SALA.codigo,m.w.document.querySelector('#mestre-status').textContent);
   fill(m,'#nome','Mestre de teste');click(m,'#btn-entrar-mesa');await ate(()=>m.w.document.querySelector('.scene.active').id==='lobby');
-  const codigo=m.w.MC_SALA.codigo,players=[];
+  const codigo=m.w.MC_SALA.codigo,players=[],col=colecoes[edicao],path=col+'/'+codigo;
+  assert.equal((await master.doc(path).get()).data().config.edicao,edicao);
   for(let i=1;i<=3;i++){
    const p=await abrir(server,edicao,'jogador'+i);apps.push(p);players.push(p);await ate(()=>p.w.MC_FB.ready);
    click(p,'#btn-ir-entrar');fill(p,'#nome','Jogador '+i);fill(p,'#cod',codigo);click(p,'#btn-entrar-mesa');await ate(()=>p.w.document.querySelector('.scene.active').id==='lobby');
@@ -124,7 +159,6 @@ try {
   const token=m.w.document.querySelector('#recuperacao-codigo').textContent.split('uma vez: ')[1];
   const recuperado=await abrir(server,edicao,'recuperado');apps.push(recuperado);await ate(()=>recuperado.w.MC_FB.ready);click(recuperado,'#btn-recuperar');fill(recuperado,'#recuperar-token',token);click(recuperado,'#recuperar-enviar');await ate(()=>(recuperado.w.MC_SALA.playerId==='jogador1' && recuperado.w.MC_GAME_ENGINE.state.partidaId===partida)||recuperado.w.document.querySelector('#recuperar-erro').textContent);assert.equal(recuperado.w.document.querySelector('#recuperar-erro').textContent,'');
   assert.equal(JSON.stringify(recuperado.w.MC_GAME_ENGINE.state.maosPorJogador.jogador1),mao);
-  const col=edicao==='nt'?'salas':'salas-cinema';
   await assertFails(server.db('jogador1').doc(col+'/'+codigo).update({'presencas.jogador1':{aba:'antiga',visto:Date.now(),ate:Date.now()+30000}}));
   const mSave=m.save();m.close();m=await abrir(server,edicao,'mestre',mSave);apps.push(m);await ate(()=>m.w.MC_GAME_ENGINE.state.partidaId===partida);assert.equal(m.w.MC_SALA.souMestre(),true);
   click(m,'#btn-pausar');await ate(()=>!recuperado.w.MC_GAME_ENGINE.state.pausado);
@@ -135,17 +169,35 @@ try {
   click(m,'#btn-encerrar-fase');await ate(()=>recuperado.w.MC_GAME_ENGINE.state.fase==='judge');
   assert.equal(recuperado.w.MC_GAME_ENGINE.state.ranking.length,4);
   assert.equal(recuperado.w.MC_GAME_ENGINE.state.saldosPorJogador.jogador1,12,'Fechamento não cobra ingressos');
-  // Encerrar mantém o histórico e alinha a fase da sala e do snapshot na mesma transação.
-  const antesEncerrar=(await master.doc(col+'/'+codigo).get()).data();
-  click(m,'#btn-encerrar-sala');
+  // O placar fica disponível até o mestre confirmar o encerramento da sala.
+  const antesEncerrar=(await master.doc(path).get()).data();
+  assert.equal(antesEncerrar.ativa,true);
+  assert.equal(antesEncerrar.snap.fase,'judge');
+  assert.equal(antesEncerrar.snap.ranking.length,4);
+  // Apenas no emulador: faz a limpeza atravessar o limite de um lote e inclui resíduos de versão anterior.
+  await env.withSecurityRulesDisabled(async c=>{
+   const db=c.firestore(),b=db.batch();
+   for(let i=0;i<(edicao==='nt'?101:1);i++)b.set(db.doc(path+'/pedidos/antigo'+i),{resultado:{ok:true,erro:''}});
+   b.set(db.doc(path+'/pulsos/antigo'),{aba:'antiga'});
+   b.set(db.doc(path+'/respostasFinais/antigo'),{jogadorId:'antigo'});
+   await b.commit();
+  });
+  assert.equal(m.w.document.querySelector('#encerrar-placar').hidden,false);
+  assert.equal(recuperado.w.document.querySelector('#encerrar-placar').hidden,true);
+  click(m,'#encerrar-placar');
   await ate(()=>!m.w.MC_SALA.codigo || m.w.document.querySelector('#sala-status').textContent.startsWith('Não foi possível'));
   assert.equal(m.w.MC_SALA.codigo,null,m.w.document.querySelector('#sala-status').textContent);
-  const encerrada=(await master.doc(col+'/'+codigo).get()).data();
-  assert.equal(encerrada.ativa,false);assert.equal(encerrada.fase,'encerrada');assert.equal(encerrada.snap.fase,'encerrada');
-  assert.equal(encerrada.snap.partidaId,partida);assert.deepEqual(encerrada.snap.ranking,antesEncerrar.snap.ranking);
-  assert.deepEqual(encerrada.snap.maosPorJogador,antesEncerrar.snap.maosPorJogador);
   await ate(()=>!recuperado.w.MC_SALA.codigo);
+  // Ler sem as regras no emulador distingue documento ausente de documento inacessível.
+  await env.withSecurityRulesDisabled(async c=>{
+   const ref=c.firestore().doc(path);
+   let apagada=false;
+   const parar=ref.onSnapshot(doc=>{apagada=!doc.exists;});
+   try { await ate(()=>apagada); } finally { parar(); }
+   for(const nome of subcolecoes)assert.ok((await ref.collection(nome).get()).empty,'Resíduos em '+path+'/'+nome);
+  });
+  assert.deepEqual((await master.doc('config/mestres').get()).data().emails,emails);
   for(const app of apps.splice(0))app.close();
-  console.log('ok Firestore + DOM: 4 clientes, fim do treino pelo jogador, nova partida, refresh e recuperação — '+edicao);
+  console.log('ok Firestore + DOM: 4 clientes, treino, nova partida, refresh, recuperação, placar e limpeza integral — '+edicao);
  }
 } finally {for(const app of apps)app.close();await env.cleanup();}
