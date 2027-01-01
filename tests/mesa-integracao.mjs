@@ -2,19 +2,29 @@ import assert from 'node:assert/strict';
 import { abrir, click, fill, jogar, flush, ate } from './mesa-dom.mjs';
 const clone=x=>JSON.parse(JSON.stringify(x));
 class Servidor {
+ consultasSalas=[];
  constructor(){this.docs=new Map([['config/mestres',{emails:['mestre@example.test']}]]);this.listeners=new Map();this.collectionListeners=new Map();this.fila=Promise.resolve();this.agora=Date.now();}
  ref(path){const server=this;return {path,id:path.split('/').pop(),collection:n=>server.collection(path+'/'+n),
  get:async()=>server.snap(path),set:async data=>server.gravar(path,data),update:async data=>server.gravar(path,{...server.docs.get(path),...data}),delete:async()=>server.apagar(path),
  onSnapshot(fn){const conjunto=server.listeners.get(path)||new Set();conjunto.add(fn);server.listeners.set(path,conjunto);queueMicrotask(()=>fn(server.snap(path)));return()=>conjunto.delete(fn);}};}
- collection(path){const server=this;return {
-   doc:id=>server.ref(path+'/'+id),get:async()=>server.query(path),
-   limit:n=>({get:async()=>server.query(path,n)}),
+ collection(path,opcoes={}){const server=this;return {
+   doc:id=>server.ref(path+'/'+id),
+   where(campo,op,valor){assert.equal(op,'==');return server.collection(path,{...opcoes,campo,valor});},
+   startAfter:doc=>server.collection(path,{...opcoes,depois:doc.id}),
+   limit:n=>server.collection(path,{...opcoes,limite:n}),
+   get:async origem=>{
+     if(!path.includes('/'))server.consultasSalas.push({path,...opcoes,source:origem?.source});
+     return server.query(path,opcoes);
+   },
    onSnapshot(fn){const set=server.collectionListeners.get(path)||new Set();set.add(fn);server.collectionListeners.set(path,set);queueMicrotask(()=>fn(server.query(path)));return()=>set.delete(fn);}
  };}
- query(path,limite=Infinity){
+ query(path,{limite=Infinity,campo,valor,depois=''}={}){
    const docs=[];
-   for(const p of this.docs.keys()){
-     if(p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/'))docs.push(this.snap(p));
+   // O cursor ordena por ID mesmo quando o último documento da página já foi apagado.
+   for(const p of [...this.docs.keys()].sort()){
+     if(!p.startsWith(path+'/')||p.slice(path.length+1).includes('/')||p<=path+'/'+depois)continue;
+     if(campo&&this.docs.get(p)[campo]!==valor)continue;
+     docs.push(this.snap(p));
      if(docs.length>=limite)break;
    }
    return {docs,empty:!docs.length,size:docs.length,forEach:fn=>docs.forEach(fn)};
@@ -28,6 +38,81 @@ class Servidor {
    return {delete(ref){apagar.push(ref.path);return this;},commit:async()=>{for(const path of apagar)this.apagar(path);}};
  }
  db(){return {collection:n=>this.collection(n),batch:()=>this.batch(),runTransaction:fn=>{const p=this.fila.then(async()=>{const writes=[];const out=await fn({get:async ref=>this.snap(ref.path),set:(ref,d)=>writes.push([ref.path,d]),delete:ref=>writes.push([ref.path,undefined]),update:(ref,d,value)=>{const original=this.docs.get(ref.path);if(d?.segments){const [a,b]=d.segments;writes.push([ref.path,{...original,[a]:{...original[a],[b]:value}}]);}else writes.push([ref.path,{...original,...d}]);}});for(const [p,d]of writes)d===undefined?this.apagar(p):this.gravar(p,d);if(this.falharDepois){this.falharDepois=false;const e=new Error('Resposta de rede perdida');e.code='unavailable';throw e;}return out;});this.fila=p.catch(()=>{});return p;}};}
+}
+// O retorno do mestre verifica suas três edições antes de restaurar a sessão local.
+{
+ const server=new Servidor();
+ server.agora=Date.UTC(2027,0,1,14,0,0);
+ const limite=server.agora-3600000, antiga=limite-60000, recente=server.agora-10000;
+ const timestamp=ms=>({seconds:Math.floor(ms/1000),nanoseconds:(ms%1000)*1000000});
+ const presenca=visto=>({aba:'aba-do-jogador',visto,ate:visto+30000});
+ function sala(edicao,codigo,campos={}){
+   const path='salas-'+edicao+'/'+codigo, mestre=campos.mestre||'mestre';
+   server.docs.set(path,{
+     codigo,mestre,criado:antiga,ativa:true,fase:'lobby',schemaVersion:3,autoridade:'mestre',
+     jogadores:[{id:mestre,nome:'Mestre',pronto:true},{id:'assento',authUid:'jogador',nome:'Ana',pronto:true}],
+     ordem:[mestre,'assento'],vinculos:{[mestre]:mestre,jogador:'assento'},presencas:{},
+     config:{edicao,modalidade:'classica',duracao:'padrao',tempoPorJogada:45},pautaId:null,snap:null,...campos
+   });
+   return path;
+ }
+ // As duas páginas de NT se encontram justo no ID de uma sala que será removida.
+ for(let i=0;i<24;i++)sala('nt','A'+String(i).padStart(5,'0'),{criado:recente});
+ const expiradas=[
+   sala('nt','B00025',{criado:limite-1}),
+   sala('nt','B00026',{ultimaAtividade:timestamp(limite-1)}),
+   sala('cinema','VELHA1',{criado:timestamp(antiga)}),
+   sala('lugares','VELHA1',{presencas:{assento:presenca(antiga)}})
+ ];
+ for(const path of expiradas){
+   server.docs.set(path+'/pedidos/jogador',{resultado:{ok:true}});
+   server.docs.set(path+'/pulsos/jogador',presenca(antiga));
+   server.docs.set(path+'/respostasFinais/jogador',{respostas:{}});
+ }
+ sala('cinema','LIMITE',{criado:limite});
+ sala('cinema','UMAHOR',{ultimaAtividade:timestamp(limite)});
+ sala('cinema','ATIVAS',{ultimaAtividade:timestamp(recente)});
+ sala('lugares','VISTOS',{presencas:{assento:presenca(recente)}});
+ const pulsante=sala('lugares','PULSOS',{presencas:{assento:presenca(antiga)}});
+ server.docs.set(pulsante+'/pulsos/jogador',presenca(recente));
+ const outra=sala('cinema','OUTROS',{mestre:'outro-mestre'});
+ server.docs.set(outra+'/pedidos/jogador',{resultado:{ok:true}});
+ const preservados=[...server.docs].filter(([p])=>!expiradas.some(s=>p===s||p.startsWith(s+'/')));
+ const visitante=await abrir(server,'cinema','visitante');
+ assert.deepEqual(server.consultasSalas,[],'O jogador convidado não consulta listas de salas');
+ visitante.close();
+ const chave='mc:sessao:v3:cinema';
+ const mestre=await abrir(server,'cinema','mestre',{google:true,storage:{[chave]:JSON.stringify({codigo:'VELHA1',playerId:'mestre'})}});
+ await flush();
+ assert.equal(mestre.w.MC_SALA.codigo,null,'A restauração não deve reativar uma sala expirada');
+ assert.equal(mestre.w.localStorage.getItem(chave),null);
+ for(const q of server.consultasSalas){
+   assert.equal(q.campo,'mestre');assert.equal(q.valor,'mestre');
+   assert.equal(q.source,'server');assert.equal(q.limite,25);
+ }
+ assert.ok(server.consultasSalas.some(q=>q.path==='salas-nt'&&q.depois==='B00025'),'Segue o cursor para a próxima página');
+ for(const path of expiradas){
+   assert.ok(![...server.docs.keys()].some(p=>p===path||p.startsWith(path+'/')),'Remove a sala expirada e suas subcoleções em '+path);
+ }
+ for(const [path,dados] of preservados)assert.deepEqual(server.docs.get(path),dados,'Preserva '+path);
+ assert.deepEqual(mestre.erros,[]);mestre.close();
+ console.log('ok inatividade superior a 1h, limite exato, presenças, pulsos, paginação e outros mestres');
+}
+// Ao associar uma conta autorizada ao convidado, a autenticação deve prosseguir no primeiro clique.
+{
+ const server=new Servidor(), app=await abrir(server,'cinema','convidado');
+ const {w,auth}=app;
+ w.firebase.auth.GoogleAuthProvider=class {};
+ auth.currentUser.linkWithPopup=async()=>{
+  auth.currentUser={uid:'convidado',isAnonymous:false,emailVerified:true,email:'mestre@example.test'};
+  return {user:auth.currentUser};
+ };
+ click(app,'#btn-abrir-mesa');click(app,'#mcMestreBtn');await flush();
+ assert.equal(w.document.querySelector('#mcMestre'),null);
+ assert.equal(w.document.querySelector('#modal-mestre').hidden,false);
+ assert.equal(server.consultasSalas.length,3);
+ assert.ok(server.consultasSalas.every(q=>q.valor==='convidado'));
+ app.close();console.log('ok acesso do mestre após login pelo Google com o mesmo UID');
 }
 // Alternativas de Lugares: uma nova semente por partida, sem mutar o banco.
 // UUIDs controlados tornam a regressão determinística (o relógio permanece parado).

@@ -5,7 +5,7 @@
    (linkWithPopup), então o uid não muda quando dá certo. */
 (function () {
   'use strict';
-  var autorizado = false, verificando = false;
+  var autorizado = null, verificando = null;
   function fb() { return window.MC_FB || {}; }
   function css() {
     if (document.getElementById('mcMestreCss')) return;
@@ -44,7 +44,7 @@
           else throw e;
         }
       } else user = (await auth.signInWithPopup(provider)).user;
-      if (await naLista(user)) { autorizado = true; avisarUid(user); fechar(); continuar(); return; }
+      if (await naLista(user)) { autorizado = user.uid; avisarUid(user); fechar(); continuar(); return; }
       erro('A conta ' + user.email + ' não está autorizada a abrir salas.');
       await auth.signOut(); var anon = (await auth.signInAnonymously()).user; avisarUid(anon);
     } catch (e) {
@@ -68,15 +68,29 @@
     document.getElementById('mcMestreBtn').onclick = function () { entrarGoogle(continuar); };
     document.getElementById('mcMestreVoltar').onclick = fechar;
   }
-  async function conferirSessao() {
-    var a = fb().auth; if (!a || verificando) return; verificando = true;
-    try { var u = a.currentUser; if (u && !u.isAnonymous && await naLista(u)) autorizado = true; } catch (e) {} finally { verificando = false; }
+  // O acesso às mesas e a manutenção usam a mesma conferência da lista de mestres.
+  function conferirSessao() {
+    var a = fb().auth, u = a && a.currentUser;
+    if (!u || u.isAnonymous || !u.email) { autorizado = null; verificando = null; return Promise.resolve(false); }
+    if (verificando && verificando.uid === u.uid) return verificando.resultado;
+    if (autorizado !== u.uid) autorizado = null;
+    var consulta = { uid: u.uid };
+    verificando = consulta;
+    consulta.resultado = naLista(u).then(function (ok) {
+      if (a.currentUser?.uid !== u.uid || verificando !== consulta) return false;
+      autorizado = ok ? u.uid : null;
+      return ok;
+    }).catch(function () { return false; }).finally(function () {
+      if (verificando === consulta) verificando = null;
+    });
+    return consulta.resultado;
   }
+  fb().verificarMestre = conferirSessao;
   document.addEventListener('mc-fb-ready', conferirSessao);
   /* Fase de captura: corre antes do clique do jogo e o barra quando a conta não é de mestre. */
   document.addEventListener('click', function (ev) {
     var alvo = ev.target && ev.target.closest && ev.target.closest('#btn-abrir-mesa, #btn-abrir-com-mesa');
-    if (!alvo || autorizado) return;
+    if (!alvo || (autorizado && autorizado === fb().auth?.currentUser?.uid)) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
     pedir(function () { alvo.click(); });
   }, true);

@@ -18,22 +18,30 @@ export function qaPreview(root) {
       };
       for(const [edicao,modo] of Object.entries(modos)){
         const config={edicao,tempoPorJogada:45,duracao:'padrao',modalidade:'maratonar',telao:false,...modo};
-        docs.set('salas-'+edicao+'/QATEST',{codigo:'QATEST',mestre:'qa-mestre',ativa:true,fase:'lobby',schemaVersion:3,autoridade:'mestre',vinculos:Object.fromEntries(jogadores.map(j=>[j.id,j.id])),jogadores,ordem:jogadores.map(j=>j.id),config,pautaId:null,snap:null,presencas:{}});
+        docs.set('salas-'+edicao+'/QATEST',{codigo:'QATEST',mestre:'qa-mestre',criado:Date.now(),ativa:true,fase:'lobby',schemaVersion:3,autoridade:'mestre',vinculos:Object.fromEntries(jogadores.map(j=>[j.id,j.id])),jogadores,ordem:jogadores.map(j=>j.id),config,pautaId:null,snap:null,presencas:{}});
       }
       const snap = path => {
         const value=docs.get(path);
         return {id:path.split('/').pop(),ref:ref(path),exists:value!==undefined,data:()=>value===undefined?undefined:clone(value)};
       };
-      const query = (path,n=Infinity) => {
+      const query = (path,{limite=Infinity,campo,valor,depois=''}={}) => {
         const list=[];
-        for(const p of docs.keys()){
-          if(p.startsWith(path+'/')&&!p.slice(path.length+1).includes('/'))list.push(snap(p));
-          if(list.length>=n)break;
+        for(const p of [...docs.keys()].sort()){
+          if(!p.startsWith(path+'/')||p.slice(path.length+1).includes('/')||p<=path+'/'+depois)continue;
+          if(campo&&docs.get(p)[campo]!==valor)continue;
+          list.push(snap(p));
+          if(list.length>=limite)break;
         }
         return {docs:list,size:list.length,empty:!list.length,forEach:fn=>list.forEach(fn)};
       };
-      const collection = path => ({
-        doc:id=>ref(path+'/'+id),get:async()=>query(path),limit:n=>({get:async()=>query(path,n)}),
+      const collection = (path,opcoes={}) => ({
+        doc:id=>ref(path+'/'+id),get:async()=>query(path,opcoes),
+        where(campo,op,valor){
+          if(op!=='==')throw Error('A prévia aceita apenas filtro por igualdade.');
+          return collection(path,{...opcoes,campo,valor});
+        },
+        limit:n=>collection(path,{...opcoes,limite:n}),
+        startAfter:doc=>collection(path,{...opcoes,depois:doc.id}),
         onSnapshot(fn){const set=collections.get(path)||new Set();set.add(fn);collections.set(path,set);queueMicrotask(()=>fn(query(path)));return()=>set.delete(fn);}
       });
       const write = (path,data) => {
@@ -70,7 +78,7 @@ export function qaPreview(root) {
     }
     const role = new URLSearchParams(location.search).get('papel') || 'mestre';
     const cinema = location.pathname.includes('filmes-e-series');
-    const auth = {currentUser:{uid:'qa-'+role,isAnonymous:role!=='mestre',email:role==='mestre'?'mestre@example.test':null},setPersistence:async()=>{},onAuthStateChanged(fn){queueMicrotask(()=>fn(auth.currentUser));},signInAnonymously:async()=>({user:auth.currentUser})};
+    const auth = {currentUser:{uid:'qa-'+role,isAnonymous:role!=='mestre',emailVerified:role==='mestre',email:role==='mestre'?'mestre@example.test':null},setPersistence:async()=>{},onAuthStateChanged(fn){queueMicrotask(()=>fn(auth.currentUser));},signInAnonymously:async()=>({user:auth.currentUser})};
     const authFn=()=>auth;authFn.Auth={Persistence:{LOCAL:'local'}};
     const firestore=()=>host.mosaicoQA.db;firestore.FieldValue={serverTimestamp:()=>Date.now()};
     firestore.FieldPath=class FieldPath{constructor(...segments){this.segments=segments;}};

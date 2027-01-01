@@ -11,6 +11,18 @@ const apps=[];
 const colecoes={nt:'salas-nt',cinema:'salas-cinema',lugares:'salas-lugares'};
 const subcolecoes=['pedidos','pulsos','respostasFinais'];
 const emails=['mestre@example.test','outro-mestre@example.test'];
+const expirar={ativa:false,fase:'encerrada',inatividade:true};
+const doMestre=(db,col,uid='mestre',limite=25)=>db.collection(col).where('mestre','==',uid).limit(limite).get({source:'server'});
+// A leitura administrativa no emulador distingue documentos apagados dos que só ficaram inacessíveis.
+async function conferirLimpeza(db,path){
+ const ref=db.doc(path);
+ let apagada=false;
+ const parar=ref.onSnapshot({includeMetadataChanges:true},doc=>{apagada=!doc.exists&&!doc.metadata.fromCache;});
+ try { await ate(()=>apagada); }
+ catch { assert.fail('A sala não foi removida: '+path); }
+ finally { parar(); }
+ for(const nome of subcolecoes)assert.ok((await ref.collection(nome).get()).empty,'Resíduos em '+path+'/'+nome);
+}
 try {
  await env.clearFirestore();
  await env.withSecurityRulesDisabled(async c=>c.firestore().doc('config/mestres').set({emails}));
@@ -22,7 +34,7 @@ try {
  const modelo={schemaVersion:3,autoridade:'mestre',codigo:'RULES1',mestre:'mestre',criado:firebase.firestore.FieldValue.serverTimestamp(),fase:'lobby',ativa:true,config:{modalidade:'maratonar'},jogadores:[{id:'mestre',nome:'Mestre',forma:'n',pronto:true}],ordem:['mestre'],vinculos:{mestre:'mestre'},presencas:{},snap:null,pautaId:null};
  await assertFails(master.doc('salas/RULES1').set({...modelo,config:{...modelo.config,edicao:'nt'}}));
  for(const [edicao,col] of Object.entries(colecoes)){
-  const room={...modelo,config:{...modelo.config,edicao}};
+  const room={...modelo,config:{...modelo.config,edicao},ultimaAtividade:firebase.firestore.FieldValue.serverTimestamp()};
   const path=col+'/RULES1';
   const errada=edicao==='cinema'?'lugares':'cinema';
   await assertFails(semVerificacao.doc(path).set(room));
@@ -30,6 +42,15 @@ try {
   await assertFails(master.doc(path).set({...room,config:{...room.config,edicao:errada}}));
   await assertFails(player.doc(path).set(room));
   await assertSucceeds(master.doc(path).set(room));
+  assert.deepEqual((await assertSucceeds(doMestre(master,col))).docs.map(doc=>doc.id),['RULES1']);
+  await assertFails(master.collection(col).limit(25).get());
+  await assertFails(doMestre(master,col,'mestre',26));
+  await assertFails(doMestre(outroMestre,col));
+  await assertFails(doMestre(player,col,'pessoa'));
+  await assertFails(doMestre(foraDaLista,col));
+  await assertFails(doMestre(semVerificacao,col));
+  await assertFails(master.doc(path).update(expirar));
+  await assertFails(master.doc(path).update({ultimaAtividade:firebase.firestore.Timestamp.fromMillis(1)}));
   await assertSucceeds(player.doc(path).get());
   await assertFails(master.doc(path).update({'config.edicao':errada}));
   await assertFails(master.doc(path).delete());
@@ -99,7 +120,7 @@ try {
  const normal=x=>Array.isArray(x)?Array.from(x,normal):x&&x.constructor?.name==='Object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,normal(v)])):x;
  const bridge=(db,uid)=>{
   const ref=r=>({_ref:r,id:r.id,path:r.path,get:opts=>r.get(normal(opts)),set:d=>r.set(normal(d)),update:d=>r.update(normal(d)),delete:()=>r.delete(),onSnapshot:(...a)=>r.onSnapshot(...a),collection:n=>col(r.collection(n))});
-  const col=c=>({doc:id=>ref(c.doc(id)),limit:n=>col(c.limit(n)),get:opts=>c.get(normal(opts)),onSnapshot:(...a)=>c.onSnapshot(...a)});
+  const col=c=>({doc:id=>ref(c.doc(id)),where:(...a)=>col(c.where(...a)),startAfter:doc=>col(c.startAfter(doc)),limit:n=>col(c.limit(n)),get:opts=>c.get(normal(opts)),onSnapshot:(...a)=>c.onSnapshot(...a)});
   const batch=()=>{
    const b=db.batch();
    return {delete(r){b.delete(r._ref||r);return this;},commit:()=>b.commit()};
@@ -113,6 +134,69 @@ try {
  };
  const contexts=new Map();
  const server={FieldPath:firebase.firestore.FieldPath,get agora(){return Date.now();},serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),db(uid){if(!contexts.has(uid))contexts.set(uid,bridge(env.authenticatedContext(uid,uid==='mestre'?{email:'mestre@example.test',email_verified:true}:{}).firestore(),uid));return contexts.get(uid);}};
+ // Um aparelho sem histórico local deve localizar também salas antigas de outras edições.
+ const agora=Date.now(),antiga=agora-61*60000,recente=agora-57*60000;
+ const instante=ms=>firebase.firestore.Timestamp.fromMillis(ms);
+ const presenca=(aba,visto)=>({aba,visto,ate:visto+30000});
+ const antigaDoMestre=(edicao,codigo,mestre='mestre')=>({
+  ...modelo,codigo,mestre,config:{...modelo.config,edicao},criado:instante(agora-2*3600000),
+  ultimaAtividade:instante(antiga),vinculos:{[mestre]:mestre},ordem:[mestre],
+  jogadores:[{...modelo.jogadores[0],id:mestre}],presencas:{[mestre]:presenca('aba-mestre',antiga)}
+ });
+ await env.withSecurityRulesDisabled(async c=>{
+  const db=c.firestore(),b=db.batch();
+  for(const [edicao,col] of Object.entries(colecoes)){
+   const gravar=(codigo,campos={})=>b.set(db.doc(col+'/'+codigo),{...antigaDoMestre(edicao,codigo),...campos});
+   // Mesmo código nas três coleções. No NT o documento vencido estará na segunda página.
+   if(edicao==='nt')for(let i=0;i<25;i++)gravar('A'+String(i).padStart(5,'0'),{ultimaAtividade:instante(recente)});
+   gravar('ZVELHA');
+   for(const nome of subcolecoes)b.set(db.doc(col+'/ZVELHA/'+nome+'/antigo'),{resultado:{ok:true,erro:''}});
+   gravar('ATUAL1',{ultimaAtividade:instante(recente)});
+   gravar('ALHEIA',antigaDoMestre(edicao,'ALHEIA','outro-mestre'));
+   const legada=antigaDoMestre(edicao,'LEGADA');
+   delete legada.ultimaAtividade;
+   b.set(db.doc(col+'/LEGADA'),legada);
+   b.set(db.doc(col+'/ONLINE'),{...legada,codigo:'ONLINE',presencas:{mestre:presenca('aba-mestre',recente)}});
+   gravar('PULSOS',{
+    vinculos:{mestre:'mestre',pessoa:'pessoa'},ordem:['mestre','pessoa'],
+    jogadores:[...modelo.jogadores,{id:'pessoa',nome:'Ana',forma:'n',pronto:true}],
+    presencas:{mestre:presenca('aba-mestre',antiga),pessoa:presenca('aba-pessoa',antiga)}
+   });
+  }
+  await b.commit();
+ });
+ for(const col of Object.values(colecoes)){
+  await assertSucceeds(player.doc(col+'/PULSOS/pulsos/pessoa').set({...presenca('aba-pessoa',Date.now()),recebido:firebase.firestore.FieldValue.serverTimestamp()}));
+  await assertFails(master.doc(col+'/PULSOS').update({...expirar,ultimoSinal:Date.now()}));
+  await assertFails(master.doc(col+'/ATUAL1').update(expirar));
+  await assertFails(master.doc(col+'/ALHEIA').update(expirar));
+  await assertFails(player.doc(col+'/ZVELHA').update(expirar));
+  await assertFails(foraDaLista.doc(col+'/ZVELHA').update(expirar));
+ }
+ const novoAparelho=await abrir(server,'cinema','mestre',{google:true});
+ apps.push(novoAparelho);
+ await env.withSecurityRulesDisabled(async c=>{
+  const db=c.firestore();
+  for(const col of Object.values(colecoes)){
+   for(const codigo of ['ZVELHA','LEGADA'])await conferirLimpeza(db,col+'/'+codigo);
+   for(const codigo of ['ALHEIA','ATUAL1','PULSOS','ONLINE']){
+    const doc=await db.doc(col+'/'+codigo).get();
+    assert.ok(doc.exists&&doc.data().ativa,'A sala deveria permanecer ativa: '+doc.ref.path);
+   }
+   assert.ok((await db.doc(col+'/PULSOS/pulsos/pessoa').get()).exists);
+  }
+ });
+ novoAparelho.close();apps.pop();
+ // A sessão local antiga não deve renovar a atividade antes de detectar o prazo vencido.
+ const chave='mc:sessao:v3:nt',salva='SALVA1';
+ await env.withSecurityRulesDisabled(c=>c.firestore().doc(colecoes.nt+'/'+salva).set(antigaDoMestre('nt',salva)));
+ const retomada=await abrir(server,'nt','mestre',{google:true,storage:{[chave]:JSON.stringify({codigo:salva,playerId:'mestre'})}});
+ apps.push(retomada);
+ await env.withSecurityRulesDisabled(c=>conferirLimpeza(c.firestore(),colecoes.nt+'/'+salva));
+ await ate(()=>!retomada.w.MC_SALA.codigo&&!retomada.w.localStorage.getItem(chave));
+ assert.deepEqual((await master.doc('config/mestres').get()).data().emails,emails);
+ retomada.close();apps.pop();
+ console.log('ok inatividade: busca paginada nas três edições, troca de aparelho, sessão local, atividade recente, pulsos e isolamento entre mestres');
  for(const edicao of ['cinema','nt','lugares']){
   let m=await abrir(server,edicao,'mestre',{google:true});apps.push(m);
   await ate(()=>m.w.MC_FB.ready);await new Promise(r=>setTimeout(r,100));
@@ -188,14 +272,7 @@ try {
   await ate(()=>!m.w.MC_SALA.codigo || m.w.document.querySelector('#sala-status').textContent.startsWith('Não foi possível'));
   assert.equal(m.w.MC_SALA.codigo,null,m.w.document.querySelector('#sala-status').textContent);
   await ate(()=>!recuperado.w.MC_SALA.codigo);
-  // Ler sem as regras no emulador distingue documento ausente de documento inacessível.
-  await env.withSecurityRulesDisabled(async c=>{
-   const ref=c.firestore().doc(path);
-   let apagada=false;
-   const parar=ref.onSnapshot(doc=>{apagada=!doc.exists;});
-   try { await ate(()=>apagada); } finally { parar(); }
-   for(const nome of subcolecoes)assert.ok((await ref.collection(nome).get()).empty,'Resíduos em '+path+'/'+nome);
-  });
+  await env.withSecurityRulesDisabled(c=>conferirLimpeza(c.firestore(),path));
   assert.deepEqual((await master.doc('config/mestres').get()).data().emails,emails);
   for(const app of apps.splice(0))app.close();
   console.log('ok Firestore + DOM: 4 clientes, treino, nova partida, refresh, recuperação, placar e limpeza integral — '+edicao);

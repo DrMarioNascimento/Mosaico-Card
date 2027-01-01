@@ -298,6 +298,7 @@
             ordem: [sala.uid],
             pautaId: null,
             snap: null,
+            ultimaAtividade: firebase.firestore.FieldValue.serverTimestamp(),
             criado: firebase.firestore.FieldValue.serverTimestamp()
           });
         });
@@ -326,7 +327,7 @@
       if (!snap.exists) throw new Error("Sala não encontrada.");
       const data = snap.data();
       const jogadores = (data.jogadores || []).map(function (j) { return j.id === (sala.playerId || sala.uid) ? mutador(Object.assign({}, j)) : j; });
-      tx.update(ref, { jogadores: jogadores });
+      tx.update(ref, { jogadores: jogadores, ultimaAtividade: firebase.firestore.FieldValue.serverTimestamp() });
     });
   }
   async function confirmarIdentidade() {

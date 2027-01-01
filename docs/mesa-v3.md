@@ -52,5 +52,13 @@ A partir de 01/01/2027, cada edição usa uma coleção própria. O nome combina
 - O placar permanece disponível para consulta. Voltar à sala, encerrar uma fase, sair como participante ou perder a conexão mantém a sala.
 - Ao confirmar **Encerrar sala** pelo placar, painel ou lobby, a aba do mestre fecha a mesa em uma transação e desativa novas jogadas. A sala encerrada fica imutável. Os jogadores voltam à abertura.
 - O navegador do mestre remove `pedidos`, `pulsos` e `respostasFinais` em lotes de até 100 documentos. Apaga a sala por último. A exclusão requer o criador autorizado e uma sala inativa na fase `encerrada`.
-- Se a rede cair durante a limpeza, o navegador guarda uma referência local por conta, edição, código e instante de criação. Tenta novamente ao reconectar ou reabrir a edição. Essa rotina depende do navegador e da disponibilidade do armazenamento local. Salas abandonadas sem encerramento permanecem recuperáveis.
+- Se a rede cair durante a limpeza, o navegador guarda uma referência local por conta, edição, código e instante de criação. Tenta novamente ao reconectar ou reabrir a edição. Essa rotina depende do navegador e da disponibilidade do armazenamento local. Na limpeza por inatividade, a marca de encerramento também permite ao mestre terminar a remoção em outro aparelho.
 - `npm test` verifica código, QR, cancelamento e isolamento de salas. `npm run test:firebase` executa a integração com contas simuladas das três edições no emulador local do Firestore. A versão do CLI está fixada para compatibilidade com Java 21.
+
+### Limpeza por inatividade no plano Spark
+
+Ao abrir qualquer uma das três edições com uma conta de mestre autorizada, o jogo verifica as salas desse mestre nas três coleções antes de restaurar a sessão. Convidados e telões não iniciam a limpeza. A página de escolha de edição não faz login.
+
+A consulta filtra pelo UID do mestre, paginada em grupos de até 25 salas. Cada gravação normal do mestre registra a atividade no horário do servidor. A conferência leva em conta a criação da sala, a última atividade, as presenças e os pulsos dos jogadores vinculados. Uma aba que continua enviando sinais de presença conserva a sala. Recarregar a página antes do limite permite retomar o jogo.
+
+Uma sala só expira quando o último sinal tem **mais de 60 minutos**. Com 60 minutos exatos, ela permanece. A transação verifica o dono, a edição, a identidade da sala e os pulsos atuais. O Firestore confere o prazo com o relógio do servidor. A limpeza segue a mesma ordem do encerramento manual. O processo usa as cotas normais do Firestore, sem agendador, funções de servidor ou política de TTL. Enquanto o mestre não acessar uma edição, as salas permanecem no banco.

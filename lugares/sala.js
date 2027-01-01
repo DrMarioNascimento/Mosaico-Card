@@ -175,7 +175,7 @@
       await window.MC_FB.db.runTransaction(async function(tx) {
         const ref=refSala(sala.codigo),doc=await tx.get(ref);
         if(!doc.exists||doc.data().fase!=='lobby'||doc.data().mestre!==sala.uid) throw new Error('A sessão já começou.');
-        const data=doc.data();data.config.sessao=nova;tx.set(ref,data);
+        const data=doc.data();data.config.sessao=nova;tx.set(ref,{ ...data, ultimaAtividade: firebase.firestore.FieldValue.serverTimestamp() });
       });
     } catch (e) {
       setStatus("#lobby-prontidao", "Não foi possível alterar a sessão. " + (e.code || e.message || ""));
@@ -350,6 +350,7 @@
             ordem: [sala.uid],
             pautaId: null,
             snap: null,
+            ultimaAtividade: firebase.firestore.FieldValue.serverTimestamp(),
             criado: firebase.firestore.FieldValue.serverTimestamp()
           });
         });
@@ -378,7 +379,7 @@
       if (!snap.exists) throw new Error("Sala não encontrada.");
       const data = snap.data();
       const jogadores = (data.jogadores || []).map(function (j) { return j.id === (sala.playerId || sala.uid) ? mutador(Object.assign({}, j)) : j; });
-      tx.update(ref, { jogadores: jogadores });
+      tx.update(ref, { jogadores: jogadores, ultimaAtividade: firebase.firestore.FieldValue.serverTimestamp() });
     });
   }
   async function confirmarIdentidade() {

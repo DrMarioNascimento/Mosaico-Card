@@ -14,7 +14,7 @@
 
 O mestre abre a sala com a conta Google verificada da lista única `config/mestres.emails`. Os jogadores entram pelo código na edição escolhida ou pelo QR Code do mestre. O mesmo código em outra edição corresponde a outra sala.
 
-No placar, **Voltar à sala** permite jogar novamente com a turma. **Encerrar sala** pede confirmação e apaga a sala, o placar, os pedidos, os registros de presença e as respostas. Fechar a aba ou perder a conexão preserva a sala para a retomada. Se a limpeza for interrompida depois de confirmado o encerramento no servidor, reabra a edição no mesmo navegador com a mesma conta. [Detalhes e testes](docs/mesa-v3.md#salas-por-edição-e-encerramento).
+No placar, **Voltar à sala** permite jogar novamente com a turma. **Encerrar sala** pede confirmação e apaga a sala, o placar, os pedidos, os registros de presença e as respostas. Ao abrir qualquer edição, o mestre remove automaticamente as próprias salas das três edições com **mais de uma hora sem atividade**. Um sinal recente do mestre ou de um jogador vinculado preserva a mesa. A limpeza pode ser retomada depois de uma interrupção. [Detalhes e testes](docs/mesa-v3.md#salas-por-edição-e-encerramento).
 
 ## Regras do Firestore
 
