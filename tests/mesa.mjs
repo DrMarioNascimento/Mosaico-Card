@@ -76,6 +76,25 @@ for (const [edicao, arquivo, key, rules] of [
  d=sala(); d=apply(d,'p0','pausar'); assert.equal(d.snap.pausado,true);
  assert.throws(()=>apply(d,'p1','pausar'),/mestre/);
  d=apply(d,'p0','tempo'); d=apply(d,'p0','pausar',{},10000); assert.equal(d.snap.turnoTerminaEm,99000);
+ // Um clique atrasado em Retomar não alterna o estado já retomado.
+ assert.equal(C.pausaDeConexao(d.snap),false);
+ assert.deepEqual(apply(d,'p0','pausar',{pausarAgora:false},10001),d);
+ assert.equal(C.pausaDeConexao({pausado:true,log:"Partida pausada pelo mestre."}),false);
+ assert.equal(C.pausaDeConexao({pausado:true,log:"Pausa de conexão. O mestre pode retomar, passar a vez ou suspender quem saiu."}),true);
+ // Pausas longas não alteram a faixa de pontos nem o instante do início da vez.
+ for (const [inicio,terco] of [[10999,1],[11000,2],[21000,3]]) {
+  let x=sala(2,'classica');
+  x.snap.inicioGrupo=inicio;x.snap.partidaIniciaEm=1000;x.snap.partidaTerminaEm=31000;
+  const id=x.snap.campos[0].id,valor=x.snap.campos[0].resposta;
+  C.pausar(x.snap,inicio+80,'Conexão',true);
+  assert.equal(C.pausaDeConexao(x.snap),true);
+  assert.equal(C.retomar(x.snap,inicio+90080),true);
+  assert.equal(C.retomar(x.snap,inicio+90090),false);
+  x=apply(x,'p0','arriscar',{campo:id,valor},inicio+90100);
+  assert.equal(x.snap.ledger[0].terco,terco);assert.equal(x.snap.ledger[0].fechadoEm,inicio);
+  assert.equal(x.snap.pausasNoGrupo,0);
+  assert.equal(x.snap.pausasMs,90000);
+ }
  // Fechamento salva no mesmo estado canônico; não perde respostas em reload ou corrida com apuração.
  d=apply(d,'p0','encerrar',{},10000);
  d=apply(d,'p1','final',{respostas:{[campo.id]:campo.resposta}},11000);

@@ -235,6 +235,45 @@ try {
   click(m,'#voltar-demonstracao');await ate(()=>players.every(p=>p.w.MC_SALA.fase==='lobby'));
   click(m,'#btn-iniciar-partida');await ate(()=>players.every(p=>p.w.MC_GAME_ENGINE.state.treino===false&&p.w.MC_GAME_ENGINE.state.fase==='deal'));
   assert.equal(players[0].w.MC_GAME_ENGINE.state.saldosPorJogador.jogador1,12);
+  // Só no emulador: a pausa de conexão já foi publicada e todos estão de volta.
+  // Apenas a aba ativa do mestre pode gravar a retomada. Não há clique em Retomar.
+  {
+   const antes=(await master.doc(path).get({source:'server'})).data().snap;
+   assert.equal(antes.fase,'deal');
+   assert.equal(antes.treino,false);
+   assert.equal(antes.pausado,false);
+   const estado=p=>p.w.MC_GAME_ENGINE.state;
+   await ate(()=>participantes.every(p=>estado(p).partidaId===antes.partidaId && estado(p).revisao===antes.revisao));
+   const instantePausa=Date.now(), revPausa=antes.revisao+1;
+   const restanteTurno=antes.turnoTerminaEm-instantePausa, restantePartida=antes.partidaTerminaEm-instantePausa;
+   assert.ok(restanteTurno>0 && restantePartida>0);
+   await env.withSecurityRulesDisabled(c=>c.firestore().doc(path).update({
+    'snap.pausado':true,'snap.pausaEm':instantePausa,'snap.pausaConexao':true,'snap.revisao':revPausa,
+    'snap.pausaRestanteTurno':restanteTurno,'snap.pausaRestantePartida':restantePartida,
+    'snap.pausaRestanteFechamento':Math.max(0,(antes.fechamentoTerminaEm||instantePausa)-instantePausa),
+    'snap.log':'Pausa de conexão.'
+   }));
+   // A revisão posterior evita aceitar o estado inicial ou depender da duração da pausa na tela.
+   await ate(()=>participantes.every(p=>{
+    const s=estado(p);
+    return s.partidaId===antes.partidaId && s.revisao>revPausa && s.pausado===false && !s.pausaConexao;
+   }));
+   const fim=(await master.doc(path).get({source:'server'})).data().snap;
+   const retomadoEm=fim.turnoTerminaEm-restanteTurno;
+   assert.ok(retomadoEm>=instantePausa && retomadoEm<=Date.now(),'O relógio do turno conserva o tempo restante');
+   assert.equal(fim.partidaTerminaEm-restantePartida,retomadoEm,'Os dois relógios retomam no mesmo instante');
+   for(const s of [fim,...participantes.map(estado)]){
+    assert.equal(s.revisao,fim.revisao);
+    assert.equal(s.pausado,false);
+    assert.ok(!s.pausaConexao);
+    assert.equal(s.turnoTerminaEm,fim.turnoTerminaEm);
+    assert.equal(s.partidaTerminaEm,fim.partidaTerminaEm);
+    for(const k of ['partidaId','fase','turnoId','vez','escolhas','maosPorJogador','saldosPorJogador','ledger','ranking','errosPorJogador','resolvidosGlobais']){
+     assert.deepEqual(normal(s[k]),antes[k],edicao+' alterou '+k+' ao retomar a partida');
+    }
+   }
+   console.log('ok '+edicao+' retomada automática da pausa de conexão no Firestore com quatro clientes');
+  }
   const partida=m.w.MC_GAME_ENGINE.state.partidaId,save=players[0].save(),mao=JSON.stringify(players[0].w.MC_GAME_ENGINE.state.maosPorJogador.jogador1);
   players[0].close();players[0]=await abrir(server,edicao,'jogador1',save);apps.push(players[0]);await ate(()=>players[0].w.MC_GAME_ENGINE.state.partidaId===partida);
   assert.equal(JSON.stringify(players[0].w.MC_GAME_ENGINE.state.maosPorJogador.jogador1),mao);

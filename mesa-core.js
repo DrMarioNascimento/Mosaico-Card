@@ -20,20 +20,43 @@
   function dono(j) { return j.authUid || j.id; }
   function participante(data, uid) { return (data.jogadores || []).find(j => dono(j) === uid); }
   function presente(p, agora) { return !!(p && p.ate > agora && !p.saiu); }
-  function pausar(s, agora, motivo) {
+  function pausaDeConexao(s) {
+    // As salas abertas antes da atualização só têm a mensagem original.
+    return !!(s && s.pausado && (s.pausaConexao === true ||
+      (s.pausaConexao == null && s.log === "Pausa de conexão. O mestre pode retomar, passar a vez ou suspender quem saiu.")));
+  }
+  function pausar(s, agora, motivo, conexao = false) {
     if (s.pausado || !["deal", "fechamento"].includes(s.fase)) return;
     s.pausaRestanteTurno = Math.max(0, (s.turnoTerminaEm || agora) - agora);
     s.pausaRestantePartida = Math.max(0, (s.partidaTerminaEm || agora) - agora);
     s.pausaRestanteFechamento = Math.max(0, (s.fechamentoTerminaEm || agora) - agora);
     s.pausado = true;
+    s.pausaConexao = conexao;
+    s.pausaEm = agora;
     s.log = motivo;
     s.revisao++;
+  }
+  function retomar(s, agora) {
+    if (!s.pausado || !["deal", "fechamento"].includes(s.fase)) return false;
+    const parada = Math.max(0, agora - (s.pausaEm ?? agora));
+    // Preserve o instante original da partida. O tempo parado não conta para o bônus por terço.
+    s.pausasMs = (s.pausasMs || 0) + parada;
+    s.pausasNoGrupo = (s.pausasNoGrupo || 0) + parada;
+    s.pausaConexao = false;
+    s.pausado = false;
+    s.turnoTerminaEm = s.treino ? null : agora + s.pausaRestanteTurno;
+    s.partidaTerminaEm = agora + s.pausaRestantePartida;
+    if (s.fase === "fechamento") s.fechamentoTerminaEm = agora + s.pausaRestanteFechamento;
+    s.log = "Partida retomada.";
+    return true;
   }
   function preparar(s, dados, agora) {
     const novo = clone(s);
     novo.protocolo = 3;
     novo.treino = s.treino === true;
     novo.inicioGrupo = agora;
+    novo.pausaConexao = false;
+    novo.pausasMs = novo.pausasNoGrupo = 0;
     novo.repeticao = false;
     novo.partidaId = dados.partidaId;
     novo.revisao = 1;
@@ -220,7 +243,9 @@
         if (fechadosAntes[c.id]) { msg = "Questão já encerrada. Nenhuma cobrança."; }
         else if (cmd.valor === c.resposta) {
           const evento = regras.criarEventoPontuacao({ campoId: c.id, jogadorId: id, valorBase: c.pontosBase,
-            instante: s.inicioGrupo || agora, inicioPartida: s.partidaIniciaEm, fimPartida: s.partidaTerminaEm, ordemFechamento: s.turnoId });
+            instante: s.inicioGrupo || agora, ordemFechamento: s.turnoId,
+            inicioPartida: s.partidaIniciaEm + (s.pausasMs || 0) - (s.pausasNoGrupo || 0),
+            fimPartida: s.partidaTerminaEm - (s.pausasNoGrupo || 0) });
           evento.lote = s.partidaId + ":" + s.turnoId;
           s.ledger = regras.adicionarEventoPontuacao(s.ledger, evento);
           s.resolvidosGlobais[c.id] = { valor: cmd.valor, por: id, ok: true };
@@ -244,7 +269,7 @@
       s.repeticao = true;
     } else {
       s.log = "Escolhas resolvidas. Confira seu resultado e acompanhe a próxima vez.";
-      s.repeticao = false; avancar(s, ordem, regras, agora); s.inicioGrupo = agora;
+      s.repeticao = false; avancar(s, ordem, regras, agora); s.inicioGrupo = agora; s.pausasNoGrupo = 0;
     }
   }
   function executar(data, comando, ctx, regras) {
@@ -271,8 +296,10 @@
       exigir(mestre, "Somente o mestre administra a partida.");
       if (comando.tipo === "retornar") { d.fase = "lobby"; d.snap = null; d.pautaId = null; d.ordem = d.jogadores.map(j => j.id); return d; }
       if (comando.tipo === "pausar") {
+        // Um clique em Retomar que chega depois da reconexão não pode pausar de novo.
+        if (comando.pausarAgora === s.pausado) return data;
         if (!s.pausado) pausar(s, agora, "Partida pausada pelo mestre.");
-        else { s.pausado = false; s.turnoTerminaEm = s.treino ? null : agora + s.pausaRestanteTurno; s.partidaTerminaEm = agora + s.pausaRestantePartida; s.fechamentoTerminaEm = agora + s.pausaRestanteFechamento; s.log = "Partida retomada."; }
+        else retomar(s, agora);
       } else if (comando.tipo === "tempo") {
         const extra = s.config.tempoPorJogada * 1000;
         if (s.pausado) { s.pausaRestanteTurno += extra; s.pausaRestantePartida += extra; s.pausaRestanteFechamento += extra; }
@@ -309,6 +336,7 @@
       grupo(s, d.ordem).forEach(id => { if (s.suspensos[id]) s.escolhas[id] = { tipo: "passar" }; });
       if (grupo(s, d.ordem).every(id => s.escolhas[id])) resolver(s, d.ordem, regras, agora, false);
     }
+    if (!s.pausado || !["deal", "fechamento"].includes(s.fase)) s.pausaConexao = false;
     s.recibos[comando.id] = true;
     const keys = Object.keys(s.recibos); keys.slice(0, Math.max(0, keys.length - 200)).forEach(k => delete s.recibos[k]);
     s.revisao++; d.fase = s.fase;
@@ -348,5 +376,5 @@
     if (p.tipo === "arriscar") { cmd.campo = p.campo; cmd.valor = p.valor; }
     return cmd;
   }
-  return { clone, GRACA, grupo, dono, participante, presente, pausar, preparar, treino, treinoLivre, passoTreino, acaoTreino, executar };
+  return { clone, GRACA, grupo, dono, participante, presente, pausar, pausaDeConexao, retomar, preparar, treino, treinoLivre, passoTreino, acaoTreino, executar };
 });

@@ -352,6 +352,21 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  server.agora+=8100;await master.w.MC_MESA.conectar();await player.w.MC_MESA.conectar();master.w.MC_MESA.tick();await flush();server.agora+=8100;await master.w.MC_MESA.conectar();await player.w.MC_MESA.conectar();master.w.MC_MESA.tick();await flush();
  assert.equal(master.w.document.querySelector('.scene.active').id,'fechamento');
  assert.equal(player.w.document.querySelector('.scene.active').id,'fechamento');
+ // No fechamento, a pausa automática aguarda a volta da pessoa que faltava.
+ {
+  const copia=clone(server.docs.get(caminho)), antes=copia.snap.fechamentoTerminaEm;
+  copia.presencas.pessoa.ate=server.agora-1;
+  server.gravar(caminho,copia);await flush();await master.w.MC_MESA.conectar();await flush();
+  const pausa=server.docs.get(caminho).snap;
+  assert.ok(pausa.pausado && pausa.pausaConexao);
+  assert.equal(player.w.document.querySelector('#fechamento-concluir').disabled,true);
+  server.agora+=4000;
+  await player.w.MC_MESA.conectar();await flush();
+  const voltou=server.docs.get(caminho).snap;
+  assert.equal(voltou.pausado,false);
+  assert.equal(voltou.fechamentoTerminaEm,antes+4000);
+  assert.equal(player.w.document.querySelector('#fechamento-concluir').disabled,false);
+ }
  click(player,'[data-final-campo]');await flush();
  click(player,'#fechamento-concluir');await flush();
  assert.equal(player.w.document.querySelector('#fechamento-concluir').disabled,true);
@@ -397,16 +412,59 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  assert.equal(duplicada.w.MC_MESA.suaVez(),false);assert.match(duplicada.w.document.querySelector('#conexao-mesa').textContent,/outra aba/);
  click(duplicada,'#conexao-mesa button');await flush();assert.equal(player.w.MC_MESA.suaVez(),false);assert.equal(duplicada.w.MC_MESA.suaVez(),true);
  player.close();player=duplicada;
+ // Um estado antigo não desliga a aba que volta a ser confirmada pelo servidor.
+ const corrente=clone(server.docs.get(caminho)), defasada=clone(corrente);
+ delete defasada.presencas.pessoa;
+ player.w.MC_SALA.aplicarDoc(defasada);assert.equal(player.w.MC_MESA.suaVez(),false);
+ player.w.MC_SALA.aplicarDoc(corrente);assert.equal(player.w.MC_MESA.suaVez(),true);
  // Refresh do mestre preserva o papel e o snapshot; não inicia outra partida.
  const partida=master.w.MC_GAME_ENGINE.state.partidaId,masterSave=master.save();master.close();master=await abrir(server,edicao,'mestre',masterSave);
  assert.equal(master.w.MC_SALA.souMestre(),true);assert.equal(master.w.MC_GAME_ENGINE.state.partidaId,partida);assert.equal(master.auth.anonimos,0);
  if(edicao==='lugares') assert.deepEqual(clone(master.w.MC_GAME_ENGINE.dados().campos),camposAntesRefresh,'Reconectar mestre conserva a ordem das alternativas');
  click(master,'#btn-pausar');await flush();assert.equal(player.w.MC_GAME_ENGINE.state.pausado,true);
+ await player.w.MC_MESA.conectar();await master.w.MC_MESA.conectar();await flush();
+ assert.equal(server.docs.get(caminho).snap.pausado,true,'Pausa do mestre não volta sozinha');
+ assert.equal(server.docs.get(caminho).snap.pausaConexao,false);
  click(master,'#btn-adicionar-tempo');await flush();click(master,'#btn-pausar');await flush();assert.equal(player.w.MC_GAME_ENGINE.state.pausado,false);
- // Ausência longa do mestre: reconexão encontra pausa e preserva as cartas.
+ // Ausência longa do mestre. Quem ficou na mesa aguarda. Ao voltar, conserva a vez e os relógios.
+ const antesDaQueda=clone(server.docs.get(caminho).snap);
  const saveM=master.save();master.close();server.agora+=40000;await player.w.MC_MESA.conectar();assert.equal(player.w.MC_MESA.suaVez(),false);assert.equal(player.w.MC_MESA.aguardaMestre(),true);master=await abrir(server,edicao,'mestre',saveM);
- assert.equal(master.w.MC_GAME_ENGINE.state.pausado,true);
+ assert.equal(master.w.MC_GAME_ENGINE.state.pausado,false);
  assert.equal(master.w.MC_GAME_ENGINE.state.partidaId,partida);
+ const depoisDaQueda=server.docs.get(caminho).snap;
+ for (const key of ['turnoId','maosPorJogador','saldosPorJogador','ledger','escolhas'])assert.deepEqual(depoisDaQueda[key],antesDaQueda[key]);
+ assert.equal(depoisDaQueda.turnoTerminaEm,antesDaQueda.turnoTerminaEm+30000);
+ // As duas pessoas perdem conexão. A volta do mestre sozinha e os pulsos da aba antiga não bastam.
+ server.agora+=40000;await master.w.MC_MESA.conectar();await flush();
+ const parada=clone(server.docs.get(caminho));
+ assert.equal(parada.snap.pausado,true);assert.equal(parada.snap.pausaConexao,true);
+ assert.match(player.w.document.querySelector('#estado-acoes').textContent,/automática/);
+ server.agora+=6000;
+ const pulsoValido={aba:parada.presencas.pessoa.aba,visto:server.agora,ate:server.agora+30000};
+ server.gravar(caminho+'/pulsos/pessoa',{...pulsoValido,aba:'anterior'});await flush();
+ assert.equal(server.docs.get(caminho).snap.pausado,true);
+ server.gravar(caminho+'/pulsos/pessoa',{...pulsoValido,ate:server.agora-1});await flush();
+ assert.equal(server.docs.get(caminho).snap.pausado,true);
+ server.gravar(caminho+'/pulsos/pessoa',pulsoValido);await flush();
+ const apos=clone(server.docs.get(caminho).snap);
+ assert.equal(apos.pausado,false);assert.equal(apos.revisao,parada.snap.revisao+1);
+ assert.equal(apos.turnoTerminaEm,server.agora+parada.snap.pausaRestanteTurno);
+ assert.equal(apos.partidaTerminaEm,server.agora+parada.snap.pausaRestantePartida);
+ assert.equal(player.w.MC_GAME_ENGINE.state.pausado,false);
+ server.gravar(caminho+'/pulsos/pessoa',pulsoValido);await flush();
+ assert.deepEqual(server.docs.get(caminho).snap,apos,'Pulsos repetidos não duplicam a retomada');
+ // Ao acordar o aparelho, o relógio pode disparar antes da primeira renovação da presença.
+ server.agora=Math.max(server.agora+40000,apos.turnoTerminaEm+1000);
+ master.w.MC_MESA.tick();await flush();
+ const antesDoPulso=clone(server.docs.get(caminho).snap);
+ assert.ok(antesDoPulso.pausado && antesDoPulso.pausaConexao);
+ assert.equal(antesDoPulso.turnoId,apos.turnoId);
+ await player.w.MC_MESA.conectar();await flush();
+ const aoAcordar=server.docs.get(caminho).snap;
+ assert.equal(aoAcordar.pausado,false);
+ assert.equal(aoAcordar.turnoId,apos.turnoId);
+ assert.equal(aoAcordar.turnoTerminaEm,server.agora+antesDoPulso.pausaRestanteTurno);
+ console.log('ok reconexão de mestre e jogador, pausa manual, fechamento e pulso antigo — '+edicao);
  // Recuperação em outro aparelho: código de uso único reata o mesmo lugar, não cria jogador.
  master.w.MC_SALA.pintar();click(master,'[data-recuperar="pessoa"]');await ate(()=>!master.w.document.querySelector('#recuperacao-codigo').hidden);
  const token=master.w.document.querySelector('#recuperacao-codigo').textContent.split('uma vez: ')[1];assert.ok(token);

@@ -307,7 +307,7 @@
     const pausa = state.fase === "fechamento" ? state.pausaRestanteFechamento : state.pausaRestanteTurno;
     const restante = state.pausado ? pausa / 1000 : tempoRestante(deadline);
     if ($("#tempo")) $("#tempo").textContent = (window.MC_MESA && window.MC_MESA.aguardaMestre()) ? "pausa" : state.treino ? "treino" : state.pausado ? "pausa" : formatarTempo(restante);
-    if ($("#fechamento-tempo")) $("#fechamento-tempo").textContent = formatarTempo(tempoRestante(state.fechamentoTerminaEm));
+    if ($("#fechamento-tempo")) $("#fechamento-tempo").textContent = formatarTempo(state.pausado ? state.pausaRestanteFechamento / 1000 : tempoRestante(state.fechamentoTerminaEm));
     const cell = $("#cell-tempo");
     if (cell) {
       cell.classList.toggle("minha-vez", suaVez());

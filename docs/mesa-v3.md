@@ -26,7 +26,9 @@ Firebase Auth restaura a identidade antes de tentar login anônimo. A referênci
 
 Uma aba mantém o controle. Abrir outra pede “Continuar nesta aba” e desativa a anterior. BroadcastChannel trata abas duplicadas que herdaram sessionStorage. A proteção beforeunload avisa sobre saída quando suportada; a recuperação continua necessária, especialmente no celular.
 
-Presença renova a cada 10 segundos, com reserva de 30 segundos. Pulsos privados por conta evitam regravar a mesa inteira para cada jogador; o mestre consolida a presença uma vez por intervalo. Ao faltar mestre ou participante da vez, a partida é pausada conservando o tempo. Sem o mestre, jogadores veem que estão aguardando reconexão; ao retornar, o mestre confirma a pausa e pode retomar, dar tempo, passar a vez ou suspender alguém mantendo seus dados. Navegadores suspensos podem provocar pausa conservadora.
+O navegador renova a presença a cada 10 segundos. Cada sinal vale por 30 segundos. A aba do mestre consolida os sinais dos participantes. A falta de sinal do mestre ou de quem está na vez pausa os relógios. No fechamento, a verificação inclui todos os participantes ativos. Jogadores suspensos e adversários automáticos ficam fora da verificação.
+
+Quando a conexão volta, a aba ativa do mestre confirma as presenças e retoma a partida automaticamente. A sala conserva a vez, as cartas, o saldo, as escolhas e o tempo restante. O tempo parado não muda o bônus por terço da partida. Uma pausa acionada pelo mestre exige que ele selecione **Retomar partida**. Se alguém sair de vez, o mestre pode suspender a vez dessa pessoa e manter o lugar reservado.
 
 Em outro aparelho, o mestre gera token aleatório de 128 bits, válido por 5 minutos e um uso. Guarda-se SHA-256; o mestre valida o token recebido em pedido privado e troca apenas o UID vinculado ao lugar original. O vínculo antigo perde as permissões de presença. O mestre recupera sua própria sessão pela conta Google. A recuperação com hash exige HTTPS.
 

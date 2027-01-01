@@ -18,6 +18,7 @@
   };
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   let aba = uuid(), ocupado = false, ligado = false, restaurando = false, revisao = "", heartbeat = 0, local = null;
+  let aguardaConfirmacaoAba = false;
   let proximoBot = 0, acaoPendente = null, risco = null, ultimaAnimacao = "", aviso = "", canal;
   let pedidosUnsub = null, pulsosUnsub = null, filaPedidos = Promise.resolve(), pulsos = {};
   const processandoPedidos = new Set();
@@ -55,6 +56,7 @@
   function esquecer() {
     if (pedidosUnsub) { pedidosUnsub(); pedidosUnsub = null; }
     if (pulsosUnsub) { pulsosUnsub(); pulsosUnsub = null; } pulsos = {};
+    aguardaConfirmacaoAba = false;
     ligado = false; local = null; revisao = ""; acaoPendente = null;
     S.demonstracao = false; if (S.codigoConvite === "DEMO") S.codigoConvite = null;
     try { localStorage.removeItem(chave); sessionStorage.removeItem(chave + ":pendente"); } catch (_) {}
@@ -77,15 +79,21 @@
       S.playerId = j.id; S.nome = j.nome;
       if (C.presente(p, agora) && p.aba !== aba && !forcar) return { bloqueada: true, documento: d };
       // Retomar depois de uma ausência longa preserva o tempo que restava; não redistribui cartas.
-      if (d.mestre === window.MC_FB.uid) verificarAusencias(d, agora);
+      if (d.mestre === window.MC_FB.uid) {
+        juntarPulsos(d);
+        verificarAusencias(d, agora);
+      }
       d.presencas = d.presencas || {};
       d.presencas[j.id] = { aba, ate: agora + C.GRACA, visto: agora };
       // Jogadores renovam somente presenças; o mestre também pode atualizar o snapshot ao verificar ausências.
-      if (d.mestre === window.MC_FB.uid) registrarAtividade(tx, ref, d);
-      else tx.update(ref, new firebase.firestore.FieldPath("presencas", j.id),
+      if (d.mestre === window.MC_FB.uid) {
+        retomarSeConectados(d, agora);
+        registrarAtividade(tx, ref, d);
+      } else tx.update(ref, new firebase.firestore.FieldPath("presencas", j.id),
         { ...d.presencas[j.id], recebido: firebase.firestore.FieldValue.serverTimestamp() });
       return d;
     });
+    aguardaConfirmacaoAba = false;
     if (data.bloqueada) {
       ligado = false; S.aplicarDoc(data.documento);
       banner("Sua partida está aberta em outra aba.", "Continuar nesta aba", () => conectar(true).catch(falha));
@@ -118,17 +126,47 @@
       else { banner(e.message, "Recuperar meu lugar", abrirRecuperacao); }
     } finally { restaurando = false; }
   }
+  // A mesma lista define a pausa e a retomada. Pessoas fora da vez não
+  // bloqueiam a mesa. No fechamento, todos os participantes ativos respondem.
+  function ausenteNaVez(d, agora) {
+    const s = d.snap;
+    const ativos = s.fase === "deal" ? C.grupo(s, d.ordem) : d.jogadores.map(j => j.id);
+    return [d.mestre, ...ativos].find(id => !id.startsWith("treino-bot-") &&
+      !s.suspensos[id] && !C.presente(d.presencas?.[id], agora));
+  }
   function verificarAusencias(d, agora) {
     const s = d.snap;
     if (!s || s.protocolo !== 3 || s.pausado || !["deal", "fechamento"].includes(s.fase)) return;
-    const ativos = s.fase === "deal" ? C.grupo(s, d.ordem) : d.jogadores.map(j => j.id);
-    const ids = [...new Set([d.mestre, ...ativos])].filter(id => !id.startsWith("treino-bot-") && !s.suspensos[id]);
-    const ausente = ids.find(id => !C.presente((d.presencas || {})[id], agora));
-    if (ausente) {
-      const p = (d.presencas || {})[ausente];
-      const quando = p ? Math.min(agora, p.visto + 10000) : agora;
-      C.pausar(s, quando, "Pausa de conexão. O mestre pode retomar, passar a vez ou suspender quem saiu.");
+    const ausente = ausenteNaVez(d, agora);
+    if (!ausente) return;
+    const p = d.presencas?.[ausente];
+    // Uma ausência que começou antes desta vez não pode devolver tempo de uma vez anterior.
+    const inicio = s.fase === "deal" ? s.inicioGrupo : s.fechamentoTerminaEm - (C.treinoLivre(s) ? 25000 : 60000);
+    const quando = p ? Math.min(agora, Math.max(inicio || 0, p.visto + 10000)) : agora;
+    C.pausar(s, quando, "Pausa de conexão. A partida volta sozinha quando a conexão for restabelecida.", true);
+  }
+  function emPausaDeRede(d) {
+    return d?.ativa && d.autoridade === "mestre" && d.snap?.protocolo === 3 &&
+      ["deal", "fechamento"].includes(d.fase) && d.snap.fase === d.fase && C.pausaDeConexao(d.snap);
+  }
+  function retomarSeConectados(d, agora) {
+    // Somente na transação que confirmou a aba do mestre e renovou a presença.
+    if (emPausaDeRede(d) && !ausenteNaVez(d, agora) && C.retomar(d.snap, agora)) {
+      d.snap.revisao++;
     }
+  }
+  let retomando = false;
+  const avisoPulso = "Reconectando… Suas cartas e seu saldo continuam na sala.";
+  async function aoReconectar(d) {
+    if (retomando || !ligado || !S.online || S.telao || !navigator.onLine || !emPausaDeRede(d) ||
+        d.mestre !== S.uid || d.presencas?.[S.uid]?.aba !== aba) return;
+    // A prévia não altera o documento recebido. O pulso relê a sala dentro
+    // da transação, inclusive se outro sinal ou comando chegar ao mesmo tempo.
+    const previa = { ...d, presencas: { ...d.presencas } };
+    juntarPulsos(previa);
+    if (ausenteNaVez(previa, Date.now())) return;
+    retomando = true;
+    try { await pulso(); } finally { retomando = false; }
   }
   async function pulso() {
     if (!S.online || !S.codigo || S.telao || !ligado || ocupado || !navigator.onLine) return;
@@ -139,6 +177,7 @@
         if (!p || p.aba !== aba) { ligado = false; return; }
         const visto = Date.now();
         await ref.collection("pulsos").doc(S.uid).set({ aba, visto, ate: visto + C.GRACA, recebido: firebase.firestore.FieldValue.serverTimestamp() });
+        if (aviso === avisoPulso) banner("");
         return;
       }
       const ativo = await window.MC_FB.db.runTransaction(async tx => {
@@ -147,25 +186,37 @@
         if (!j || d.ativa === false || ((d.presencas || {})[j.id] || {}).aba !== aba) return false;
         if (d.mestre === S.uid) { juntarPulsos(d); verificarAusencias(d, agora); }
         d.presencas[j.id] = { aba, ate: agora + C.GRACA, visto: agora };
+        if (d.mestre === S.uid) retomarSeConectados(d, agora);
         registrarAtividade(tx, ref, d); return true;
       });
       if (!ativo) { ligado = false; banner("Seu lugar está em outra aba ou precisa ser reconectado.", "Continuar nesta aba", () => conectar(true).catch(falha)); }
-    } catch (_) { banner("Reconectando… Suas cartas e seu saldo continuam na sala."); }
+      else if (aviso === avisoPulso) banner("");
+    } catch (_) { banner(avisoPulso); }
   }
   function observarSala(d) {
     if (S.online && !S.telao) guardar();
     const j = C.participante(d, S.uid);
     if (j) S.playerId = j.id;
     else if (ligado) { ligado = false; banner("Seu acesso foi recuperado em outro aparelho."); }
-    if (ligado && j && ((d.presencas || {})[j.id] || {}).aba !== aba) {
+    // Uma atualização atrasada pode chegar antes da confirmação da nossa própria
+    // presença. Não tome a vez de outra aba nem exija um clique se esta já voltou.
+    const p = j && d.presencas?.[j.id];
+    if (ligado && j && p?.aba !== aba) {
+      aguardaConfirmacaoAba = true;
       ligado = false; banner("A partida foi aberta em outra aba.", "Continuar nesta aba", () => conectar(true).catch(falha));
+    } else if (aguardaConfirmacaoAba && d.ativa && d.codigo === S.codigo && S.online && !S.telao &&
+               p?.aba === aba && C.presente(p, Date.now())) {
+      aguardaConfirmacaoAba = false;
+      ligado = true;
+      banner("");
     }
+    aoReconectar(d);
   }
   function dadosSala() { return local || S.ultimoDoc; }
   function juntarPulsos(d) {
     for (const j of d.jogadores) {
       const novo = pulsos[C.dono(j)], atual = (d.presencas || {})[j.id];
-      if (novo && atual && novo.aba === atual.aba && novo.visto > atual.visto) d.presencas[j.id] = novo;
+      if (novo && atual && !atual.saiu && novo.aba === atual.aba && novo.visto > atual.visto && C.presente(novo, Date.now())) d.presencas[j.id] = novo;
     }
   }
   // Os jogadores enviam intenções. Só a aba ativa do mestre publica o estado canônico.
@@ -195,9 +246,11 @@
   function ouvirPedidos() {
     if (pedidosUnsub) pedidosUnsub();
     if (pulsosUnsub) pulsosUnsub();
-    const ref = S.ref(S.codigo);
+    const codigo = S.codigo, ref = S.ref(codigo);
     pulsosUnsub = ref.collection("pulsos").onSnapshot(query => {
+      if (S.codigo !== codigo) return;
       pulsos = {}; query.forEach(doc => { pulsos[doc.id] = doc.data(); });
+      aoReconectar(S.ultimoDoc);
     }, falha);
     pedidosUnsub = ref.collection("pedidos").onSnapshot(query => query.forEach(doc => {
       const p = doc.data(), chavePedido = doc.id + ":" + p.id;
@@ -285,7 +338,21 @@
         const ref = S.ref(S.codigo);
         data = await window.MC_FB.db.runTransaction(async tx => {
           const doc = await tx.get(ref); if (!doc.exists) throw new Error("Sala não encontrada.");
-          const next = C.executar(doc.data(), cmd, { uid: S.uid, aba, agora: Date.now() }, window.MC_RULES);
+          const atual = doc.data(), agora = Date.now();
+          // Depois de uma queda, o relógio não pode encerrar a vez antes de verificar a presença.
+          if (cmd.tipo === "relogio" && atual.ativa && atual.mestre === S.uid &&
+              atual.presencas?.[S.uid]?.aba === aba && atual.snap?.partidaId === cmd.partidaId &&
+              atual.snap.turnoId === cmd.turnoId && !atual.snap.pausado) {
+            juntarPulsos(atual);
+            verificarAusencias(atual, agora);
+            if (atual.snap.pausado) {
+              atual.presencas[S.uid] = { aba, visto: agora, ate: agora + C.GRACA };
+              retomarSeConectados(atual, agora);
+              registrarAtividade(tx, ref, atual);
+              return atual;
+            }
+          }
+          const next = C.executar(atual, cmd, { uid: S.uid, aba, agora }, window.MC_RULES);
           registrarAtividade(tx, ref, next); return next;
         });
       }
@@ -323,7 +390,7 @@
   }
   function controle(acao) {
     const tipo = { "adicionar-tempo": "tempo", "passar-vez": "pular", "encerrar-fase": "encerrar" }[acao] || acao;
-    return enviar(comando(tipo));
+    return enviar(comando(tipo, tipo === "pausar" ? { pausarAgora: !E().state.pausado } : {}));
   }
   function respostaFinal(campo, valor) {
     if (ocupado || E().state.finaisProntos?.[meuId()]) return;
@@ -456,7 +523,8 @@
     jogadaBot.hidden = !livre || !s.treinoUltimaJogada;
     const status = $("#estado-acoes");
     const acoes = { arriscar: "Arriscar", capturar: "Capturar", comprar: "Comprar", consignar: edicao.oferta };
-    const aviso = aguardaMestre() ? "Aguardando o mestre reconectar" : s.pausado ? "Partida pausada" : ocupado ? "Confirmando sua escolha…" : s.escolhas[id] ? "Escolha confirmada · aguarde a outra escolha" : vezLocal ? "Sua vez · " + (passoLocal ? "experimente " + acoes[passoLocal.tipo] : "escolha uma ação") : "Aguarde sua vez";
+    const pausa = C.pausaDeConexao(s) ? "Reconectando… Retomada automática" : "Pausa do mestre";
+    const aviso = aguardaMestre() ? "Aguardando o mestre reconectar" : s.pausado ? pausa : ocupado ? "Confirmando sua escolha…" : s.escolhas[id] ? "Escolha confirmada · aguarde a outra escolha" : vezLocal ? "Sua vez · " + (passoLocal ? "experimente " + acoes[passoLocal.tipo] : "escolha uma ação") : "Aguarde sua vez";
     if (status && status.textContent !== aviso) status.textContent = aviso;
     document.querySelectorAll("#verbos button, #leque button, #painel button").forEach(btn => {
       const tipo = btn.dataset.verbo, saldo = s.saldosPorJogador[id] || 0;
@@ -507,7 +575,10 @@
       $("#fechamento-titulo").textContent = livre ? "Fechamento da demonstração" : "Um minuto para sustentar os campos abertos";
       $("#fechamento-concluir").hidden = !livre;
       $("#fechamento-concluir").disabled = ocupado || pronto || s.pausado;
-      if (livre && pronto) {
+      if (s.pausado) {
+        document.querySelectorAll("#fechamento-campos button").forEach(btn => { btn.disabled = true; });
+        $("#fechamento-status").textContent = pausa;
+      } else if (livre && pronto) {
         document.querySelectorAll("#fechamento-campos button").forEach(btn => { btn.disabled = true; });
         $("#fechamento-status").textContent = "Respostas concluídas. Aguardando os outros jogadores.";
       }
