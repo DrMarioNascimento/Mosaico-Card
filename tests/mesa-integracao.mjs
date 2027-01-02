@@ -551,6 +551,27 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  assert.deepEqual(registros(),[],'Sem sala nem subcoleções depois de encerrar');
  assert.deepEqual(protegidos.map(p=>server.docs.get(p)),antes,'Preserva outras mesas, outras edições e a lista de mestres');
  assert.equal(master.w.MC_SALA.codigo,null);assert.equal(nova.w.MC_SALA.codigo,null);
+ // O resumo do mestre é independente da sala e não leva identidade ou conteúdo da partida.
+ const painel=master.w.MCDiag,resumos=clone(painel.listar());
+ assert.equal(resumos.length,1);
+ assert.equal(nova.w.MCDiag.listar().length,0);
+ assert.equal(player.w.MCDiag.listar().length,0);
+ const [registro]=resumos;
+ assert.equal(registro.edicao,edicao);
+ assert.equal(registro.pico,2);
+ assert.equal(registro.encerrada,true);
+ assert.ok(registro.placar && registro.confirmacoes>0 && registro.pausasManuais>0);
+ assert.ok(!JSON.stringify(registro).includes(codigo));
+ assert.deepEqual(Object.keys(registro).sort(),
+   'id inicio atualizado expira edicao pico confirmacoes totalMs maxMs lentas quedas voltas pausasRede retomadas pausasManuais pausaMs placar encerrada'.split(' ').sort());
+ assert.ok(master.w.document.querySelector('#diag-go-rule'));
+ assert.equal(registro.expira-registro.inicio,48*3600000);
+ const agoraReal=server.agora;
+ server.agora=registro.expira-1;assert.deepEqual(clone(painel.listar()),resumos);
+ server.agora++;assert.equal(painel.listar().length,0);
+ assert.equal(master.w.localStorage.getItem('mc:diagnostico:v1:'+registro.id),null);
+ server.agora=agoraReal;
+ console.log('ok diagnóstico anônimo no mestre, placar, limpeza e expiração — '+edicao);
  nova.close();intruso.close();
  assert.deepEqual(master.erros,[]);assert.deepEqual(player.erros,[]);
  master.close();player.close();console.log('ok integração DOM, sala, treino, refresh, duas abas e relógio — '+(modo||edicao));
@@ -579,3 +600,50 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  assert.ok(server.docs.has(path));repetido.close();
  console.log('ok recuperação da limpeza após interrupção e proteção de código reutilizado');
 }
+// Reabrir a mesma aba durante uma pausa não pode duplicar o evento.
+for (const rede of [true,false]) {
+ const server=new Servidor(),inicio=server.agora;
+ let a=await abrir(server,'nt','mestre',{google:true});
+ const sinal=(dt,rev,pausado,total)=>{
+   server.agora=inicio+dt;
+   const instante=server.agora;
+   const d={ativa:true,fase:'deal',mestre:'mestre',jogadores:[{id:'mestre'}],
+     presencas:{mestre:{visto:instante,ate:instante+30000}},
+     snap:{fase:'deal',partidaId:'partida',revisao:rev,pausado,pausaConexao:pausado&&rede,pausaEm:inicio+8000,pausasMs:total}};
+   a.w.MCDiag.observar(d,'nt',inicio,{},a.w.MC_MESA_CORE,instante);
+ };
+ sinal(0,1,false,0);sinal(8000,2,true,0);
+ const salvo=a.save();a.close();a=await abrir(server,'nt','mestre',salvo);
+ sinal(12000,2,true,0);sinal(16000,3,false,8000);
+ a.w.MCDiag.confirmar('nt',inicio,[3000,3500,-20,NaN]);
+ const [registro]=a.w.MCDiag.listar();
+ assert.equal(registro.pausasRede,Number(rede));assert.equal(registro.pausasManuais,Number(!rede));
+ assert.equal(registro.retomadas,Number(rede));assert.equal(registro.pausaMs,rede?8000:0);
+ assert.equal(registro.confirmacoes,2);assert.equal(registro.lentas,1);assert.equal(registro.totalMs,6500);
+ a.w.MCDiag.apagar(registro.id);sinal(17000,4,false,8000);assert.equal(a.w.MCDiag.listar().length,0);
+ a.close();
+}
+console.log('ok diagnóstico ao recarregar durante pausas de conexão e pausas manuais');
+// O documento da sala pode chegar primeiro, seguido por vários avisos com pulsos antigos.
+{
+ const server=new Servidor(),inicio=server.agora;
+ const a=await abrir(server,'lugares','mestre',{google:true});
+ const jogadores=Array.from({length:12},(_,i)=>({id:i===0?'mestre':'p'+i}));
+ const amostra=(ms,ultimo,semSinal=false)=>{
+   server.agora=inicio+ms;
+   const presencas=Object.fromEntries(jogadores.map((j,i)=>[j.id,{aba:'a',visto:inicio+(i===0?ms:ultimo)}]));
+   if(semSinal)presencas.p3.visto=inicio+45000;
+   const d={ativa:true,fase:'deal',mestre:'mestre',jogadores,presencas};
+   a.w.MCDiag.observar(d,'lugares',inicio,{},a.w.MC_MESA_CORE,server.agora);
+ };
+ amostra(0,0);amostra(43000,0);amostra(44000,0);amostra(45000,45000);
+ const resumo=()=>a.w.MCDiag.listar()[0];
+ assert.equal(resumo().quedas,1,'A queda do mestre não significa a queda dos demais');
+ assert.equal(resumo().voltas,1);
+ amostra(55000,55000,true);amostra(65000,65000,true);amostra(75000,75000,true);
+ assert.equal(resumo().quedas,2,'Uma nova ausência continua detectável');
+ assert.equal(resumo().voltas,1);amostra(78000,78000);
+ assert.equal(resumo().voltas,2);
+ a.close();
+}
+console.log('ok sinais entregues fora de ordem após a perda da conexão do mestre');

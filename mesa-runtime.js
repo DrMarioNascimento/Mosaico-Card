@@ -219,6 +219,9 @@
       else if (aviso === avisoPulso) banner("");
     } catch (_) { banner(avisoPulso); }
   }
+  // O mestre observa apenas a própria aba. Nenhuma chamada adicional ao banco.
+  const instanteSala = d => Math.floor(milissegundos(d?.criado));
+  const jogadaMedida = tipo => ["comprar", "capturar", "arriscar", "consignar", "final", "passar"].includes(tipo);
   function observarSala(d) {
     if (S.online && !S.telao) guardar();
     const j = C.participante(d, S.uid);
@@ -228,6 +231,10 @@
     // presença. Não tome a vez de outra aba nem exija um clique se esta já voltou.
     const p = j && d.presencas?.[j.id];
     calibrar(p);
+    if (!S.telao && S.online && d.mestre === S.uid && d.autoridade === "mestre" &&
+        S.codigo === d.codigo && (p?.aba === aba || !p && d.fase === "lobby")) {
+      window.MCDiag?.observar(d, edicao.id, instanteSala(d), pulsos, C, agoraSala());
+    }
     if (ligado && j && p?.aba !== aba) {
       aguardaConfirmacaoAba = true;
       ligado = false; banner("A partida foi aberta em outra aba.", "Continuar nesta aba", () => conectar(true).catch(falha));
@@ -302,14 +309,18 @@
       const lote = [...fila].slice(0, 12);
       for (const [uid, id] of lote) { fila.delete(uid); processandoPedidos.add(uid + ":" + id); }
       try {
-        await window.MC_FB.db.runTransaction(async tx => {
+        const amostras = [];
+        const inicio = await window.MC_FB.db.runTransaction(async tx => {
+          amostras.length = 0; // O Firestore pode reexecutar a transação.
           const sala = await tx.get(ref);
           if (!sala.exists || codigo !== S.codigo) return;
           const d = sala.data();
           if (!d.ativa || !ligado || d.mestre !== S.uid || d.presencas?.[d.mestre]?.aba !== aba) return;
-          const pronto = await aplicarPedidos(tx, ref, d, lote);
+          const pronto = await aplicarPedidos(tx, ref, d, lote, false, amostras);
           if (pronto !== null) registrarAtividade(tx, ref, pronto);
+          return instanteSala(d);
         });
+        if (amostras.length) window.MCDiag?.confirmar(edicao.id, inicio, amostras.map(t => agoraSala() - t));
       } catch (e) {
         if (!temporario(e)) { if (S.codigo === codigo && S.ultimoDoc?.ativa) falha(e); }
         else setTimeout(() => {
@@ -325,7 +336,7 @@
   }
   // Um lote lê todos os pedidos antes de gravar. A sala é publicada uma vez,
   // e cada resposta individual recebe seu próprio recibo na mesma transação.
-  async function aplicarPedidos(tx, ref, d, lote, soFinais = false) {
+  async function aplicarPedidos(tx, ref, d, lote, soFinais, amostras) {
     const docs = await Promise.all(lote.map(([uid]) => tx.get(ref.collection("pedidos").doc(uid))));
     let mudou = false;
     for (const [i, pedidoDoc] of docs.entries()) {
@@ -354,7 +365,10 @@
           if (payload.id !== id) throw new Error("Identificador de ação inválido.");
           juntarPulsos(d);
           verificarAusencias(d, agora);
-          d = C.executar(d, payload, { uid, aba: p.aba, agora, recebido: milissegundos(p.criado) }, window.MC_RULES);
+          const recebido = milissegundos(p.criado);
+          const medir = !d.snap?.treino && !d.snap?.recibos?.[id] && jogadaMedida(payload.tipo);
+          d = C.executar(d, payload, { uid, aba: p.aba, agora, recebido }, window.MC_RULES);
+          if (medir) amostras.push(recebido);
         } else if (p.tipo === "recuperar") {
           if (j) throw new Error("Esta conta já ocupa um lugar. Retome sua sessão existente.");
           if (typeof payload.token !== "string" || !/^[a-f0-9]{32}$/.test(payload.token)) throw new Error("Código inválido.");
@@ -418,7 +432,10 @@
       } else {
         if (!ligado || !navigator.onLine) throw new Error("Sem conexão. Sua escolha será reenviada ao reconectar.");
         const ref = S.ref(S.codigo);
+        const inicioEnvio = Date.now(), amostras = [];
+        let medirDireta = false;
         data = await window.MC_FB.db.runTransaction(async tx => {
+          amostras.length = 0; medirDireta = false;
           const doc = await tx.get(ref); if (!doc.exists) throw new Error("Sala não encontrada.");
           let atual = doc.data();
           const agora = agoraSala();
@@ -441,11 +458,15 @@
               atual.snap?.partidaId === cmd.partidaId && !atual.snap.pausado) {
             juntarPulsos(atual);
             const lote = atual.jogadores.map(j => [C.dono(j)]);
-            atual = await aplicarPedidos(tx, ref, atual, lote, true) || atual;
+            atual = await aplicarPedidos(tx, ref, atual, lote, true, amostras) || atual;
           }
+          medirDireta = !atual.snap?.treino && !atual.snap?.recibos?.[cmd.id] && jogadaMedida(cmd.tipo);
           const next = C.executar(atual, cmd, { uid: S.uid, aba, agora }, window.MC_RULES);
           registrarAtividade(tx, ref, next); return next;
         });
+        const tempos = amostras.map(t => agoraSala() - t);
+        if (medirDireta) tempos.push(Date.now() - inicioEnvio);
+        if (tempos.length) window.MCDiag?.confirmar(edicao.id, instanteSala(data), tempos);
       }
       if (acaoPendente?.id !== cmd.id) return;
       limparPendente();
@@ -945,6 +966,7 @@
   async function encerrarSala() {
     if (!S.souMestre() || (!ligado && !S.identidadePendente)) throw new Error("Use a aba ativa do mestre para encerrar a sala.");
     const codigo = S.codigo, uid = S.uid, ref = S.ref(codigo);
+    const inicio = instanteSala(S.ultimoDoc);
     const item = await window.MC_FB.db.runTransaction(async tx => {
       const doc = await tx.get(ref);
       if (!doc.exists) throw new Error("Sala não encontrada.");
@@ -955,6 +977,7 @@
       tx.set(ref, d);
       return { codigo, uid, criada: criacao(d), versao: edicao.id };
     });
+    window.MCDiag?.encerrar(edicao.id, inicio);
     if (S.codigo === codigo) S.resetar("A mesa foi encerrada pelo Mestre.");
     await programarLimpeza(item);
   }

@@ -93,3 +93,18 @@ Não alterado (decisão de regra): com tema muito conhecido os campos fecham no 
 ## Padrão de volume nas caixas — 01/01/2027
 
 Revisão visual das três edições (abertura, formulário de criar sala, entrada, lobby, mesa, fechamento e apuração). Estavam planas e passaram ao padrão de volume (borda inferior grossa, brilho no topo, sombra, afunda ao toque, contorno dourado quando marcada), tudo em `mesa.css`: Sessão Clássica / Maratonar e modo do Novo Testamento; Filmes / Séries / Top 50; Usar telão; seletor de formato do lobby (era uma caixa creme); alternativas de Arriscar e do fechamento; fichas de Oferecer e Capturar; campos em acordeão de Lugares; lista dos outros jogadores; botão flutuante Mestre. Lista de participantes ganhou relevo; avisos só de leitura ficaram como caixa rebaixada.
+
+## Diagnóstico da sala • três edições
+
+O painel **Diagnóstico da sala** é aberto pelo mestre em Sala, no placar ou no menu da edição. Também é possível abrir [o painel no navegador que criou a sala](../diagnostico.html). Um seletor separa por edição e horário de criação. O horário exibido segue Brasília. O painel pode copiar ou compartilhar o texto após ação do mestre.
+
+A coleta é automática enquanto o mestre usa o jogo. Reaproveita os eventos da sala, os pulsos e as confirmações de transações do Firestore. Não faz teste de banda, leituras extras, novas gravações ou consultas externas. Não exige que alguém informe o horário antes de jogar.
+
+- **Confirmações** contam os pedidos de jogada aceitos no lote confirmado pelo mestre, inclusive escolhas finais, e as jogadas gravadas diretamente pelo mestre. O processamento dos pedidos usa o horário de recebimento do Firestore e o relógio ajustado do mestre. Para as jogadas diretas, mede-se a duração da gravação no mestre. Um pedido com várias escolhas conta uma vez. Lentas são as confirmações acima de três segundos. A contagem exclui a demonstração, controles da sala, envios recusados e amostras com tempo negativo.
+- **Interrupções** indicam intervalos de 30 segundos ou mais sem sinal de presença observados pelo mestre. Uma aba suspensa também pode produzir esse efeito. Interrupções curtas e períodos sem observação podem passar despercebidos. **Retornos** contam a volta do sinal. Uma ausência fora da vez pode não pausar a partida.
+- **Pausas e retomadas** separam interrupções de conexão das pausas manuais. A duração soma as pausas de conexão concluídas observadas na sala. **Placar** indica se houve apuração de uma partida.
+- **Limites** incluem eventos anteriores à criação, como login, e o período até o convite chegar ao jogador. As métricas não indicam a banda contratada, a espera de cada celular ou a origem exata de um problema de rede.
+
+O resumo agregado usa uma chave aleatória no armazenamento local do navegador do mestre, com expiração em 48 horas a partir da criação. Contém edição, horários, contadores, durações e indicadores de encerramento e de placar. O diagnóstico não persiste identidades, código, nomes, e-mails ou respostas. A limpeza da sala continua independente. A página remove resumos vencidos ao abrir, ao consultar e por temporizador enquanto estiver aberta. Se o armazenamento ficar indisponível, usa memória temporária e alerta o mestre para copiar o texto antes de sair. Qualquer pessoa com acesso ao mesmo perfil do navegador pode ver os resumos locais. Não há envio automático a terceiros.
+
+Execute `npm test` para validar a integração com as edições, a separação de convidados, o encerramento e a expiração. Execute `npm run test:firebase` com Java 21 para testar o SDK contra o emulador do Firestore.

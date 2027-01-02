@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#082420">
+  <title>Diagnóstico da sala · Mosaico Card</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <style>
+    :root { color-scheme: dark; --ouro:#ffda85; --claro:#fff9eb; --suave:#bfd6cd; --fio:#ffffff24; }
+    * { box-sizing:border-box; }
+    [hidden] { display:none !important; }
+    body {
+      margin:0; background:radial-gradient(ellipse at 50% 0,#164a3f,#082420 44%,#061713) fixed;
+      color:var(--claro); font:16px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+      padding:max(18px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+    }
+    main { max-width:740px; margin:auto; }
+    header { display:flex; align-items:center; gap:14px; margin-bottom:18px; }
+    header svg { width:48px; color:var(--ouro); filter:drop-shadow(0 3px 2px #0008); flex:none; }
+    h1, h2, p, dl, dd { margin:0; }
+    h1 { font:bold clamp(24px,5vw,34px)/1.16 Georgia,serif; text-shadow:0 2px 2px #0007; }
+    header p, label { text-transform:uppercase; letter-spacing:.13em; font-size:12px; font-weight:750; color:var(--ouro); }
+    header p { margin-bottom:4px; }
+    section {
+      padding:clamp(16px,3vw,24px); border-radius:20px; border:1px solid #efcc805e;
+      background:linear-gradient(145deg,#19473f,#0c332d 40%,#0c2926);
+      box-shadow:inset 0 1px #fff3,0 5px 0 #051c17,0 12px 30px #0004;
+    }
+    button,select,textarea { color:inherit; font:inherit; border:1px solid #ffdc8870; border-radius:10px; min-height:46px; padding:10px; }
+    select,textarea { display:block; width:100%; margin-top:6px; background:#072620; box-shadow:inset 0 3px 6px #0005; }
+    select { font-size:16px; text-overflow:ellipsis; white-space:nowrap; }
+    button,select,summary { cursor:pointer; }
+    :focus-visible { outline:3px solid var(--ouro); outline-offset:4px; }
+    #estado { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 14px; padding:12px 0; font-size:14px; }
+    #situacao, summary, a { color:var(--ouro); font-weight:650; }
+    #vazio p,#atualizacao,dt,details p,#aviso,footer { color:var(--suave); }
+    h2 { font:700 22px Georgia,serif; margin-bottom:10px; }
+    .numeros { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+    .numeros div { display:flex; flex-direction:column-reverse; align-items:center; padding:10px 4px; border:1px solid var(--fio); border-radius:12px; background:linear-gradient(#28574c,#1c443d); box-shadow:inset 0 1px #fff2,0 3px #061e19; }
+    .numeros dt { font-size:13px; }
+    .numeros dd { font-size:clamp(19px,4vw,25px); font-weight:750; color:var(--ouro); }
+    .conexao { margin:16px 0; display:grid; grid-template-columns:1fr 1fr; column-gap:24px; }
+    .conexao div { padding:8px 0; display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px solid var(--fio); }
+    .conexao dt { font-size:15px; }
+    .conexao dd { font-weight:700; white-space:nowrap; }
+    .acoes { display:flex; gap:10px; flex-wrap:wrap; }
+    button { font-weight:750; background:#0b2925; color:#ffe7c8; box-shadow:inset 0 1px #fff3,0 3px #051710; }
+    #copiar, #compartilhar { flex:auto; }
+    #copiar { color:#302007; background:linear-gradient(#fff2b4,#ffda7a 42%,#eab34a); box-shadow:inset 0 2px #fff8,0 3px #835d27,0 7px 10px #0003; }
+    #fechar { margin-left:auto; }
+    body.compacto { padding:10px; }
+    .compacto header { position:sticky; top:0; z-index:1; border-radius:12px; background:#103d34; padding:8px; margin-bottom:8px; }
+    .compacto header svg, .compacto footer a { display:none; }
+    .compacto h1 { font-size:21px; }
+    .compacto header p { font-size:10px; }
+    .compacto section { padding:12px; }
+    button:active { transform:translateY(2px); }
+    #mensagem { color:var(--ouro); font-weight:600; font-size:14px; }
+    #mensagem:not(:empty), #aviso, details, #manual { margin-top:14px; }
+    textarea { resize:vertical; }
+    details,#aviso { font-size:14px; }
+    details p { margin-top:6px; }
+    footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; padding:20px 2px; font-size:13px; }
+    a { text-underline-offset:3px; }
+    @media(max-width:600px) {
+      header svg { width:38px; }
+      .numeros { grid-template-columns:1fr 1fr; }
+      .conexao { grid-template-columns:1fr; }
+      .conexao div { padding:6px 0; }
+      footer { flex-direction:column; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg aria-hidden="true" viewBox="0 0 48 50" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+        <rect x="10" y="4" width="30" height="38" rx="5" transform="rotate(-13 25 23)"/>
+        <rect x="11" y="8" width="31" height="38" rx="5" fill="#103d34"/>
+        <path d="M16 28h5l4-10 4 17 4-10h4"/>
+      </svg>
+      <div><p>Mosaico Card · Mestre</p><h1>Diagnóstico da sala</h1></div>
+      <button type="button" id="fechar" hidden>Fechar</button>
+    </header>
+    <section>
+      <div id="vazio" role="status">
+        <h2>Sem resumos neste navegador</h2>
+        <p>Use o mesmo aparelho e navegador do mestre. Se o navegador bloquear o armazenamento, abra o painel na aba original da sala antes de fechá-la. Os resumos duram até 48 horas desde a criação.</p>
+      </div>
+      <div id="painel" hidden>
+        <label for="sala">Edição e início da sala</label>
+        <select id="sala"></select>
+        <div id="estado"><span id="situacao"></span><span id="atualizacao"></span></div>
+        <dl class="numeros">
+          <div><dt>Confirmações</dt><dd id="confirmacoes"></dd></div>
+          <div><dt>Tempo médio</dt><dd id="media"></dd></div>
+          <div><dt>Maior tempo</dt><dd id="maximo"></dd></div>
+          <div><dt>Acima de 3 s</dt><dd id="lentas"></dd></div>
+        </dl>
+        <dl class="conexao">
+          <div><dt>Pico de participantes</dt><dd id="pico"></dd></div>
+          <div><dt>Pausas manuais</dt><dd id="pausasManuais"></dd></div>
+          <div><dt>Interrupções de sinal</dt><dd id="quedas"></dd></div>
+          <div><dt>Retornos de sinal</dt><dd id="voltas"></dd></div>
+          <div><dt>Pausas de conexão</dt><dd id="pausasRede"></dd></div>
+          <div><dt>Retomadas após queda</dt><dd id="retomadas"></dd></div>
+          <div><dt>Tempo em pausa de conexão</dt><dd id="duracao"></dd></div>
+          <div><dt>Chegou ao placar</dt><dd id="placar"></dd></div>
+        </dl>
+        <div class="acoes">
+          <button type="button" id="copiar">Copiar resumo</button>
+          <button type="button" id="compartilhar" hidden>Compartilhar</button>
+          <button type="button" id="apagar">Apagar</button>
+        </div>
+        <p id="mensagem" role="status"></p>
+        <div id="manual" hidden>
+          <label for="texto">Selecione e copie o texto</label>
+          <textarea id="texto" rows="7" readonly></textarea>
+        </div>
+        <p id="aviso"></p>
+        <details>
+          <summary>Como interpretar os números</summary>
+          <p>Os tempos incluem o processamento dos pedidos recebidos no Firestore até a confirmação pelo mestre e as gravações diretas das jogadas dele. Esses tempos não medem a velocidade em Mb/s nem a espera até a atualização de todas as telas.</p>
+          <p>Uma interrupção indica pelo menos 30 segundos sem sinal de presença. Isso também pode ocorrer se o celular suspender a aba. O tempo em pausa soma apenas as pausas de conexão concluídas que o mestre observou.</p>
+          <p>O resumo fica neste navegador por até 48 horas desde a criação da sala. Não contém nomes, e-mails, códigos de sala ou respostas.</p>
+        </details>
+      </div>
+    </section>
+    <footer><a href="./">Voltar ao Mosaico Card</a><span>© Prof. Mário César Nascimento, PhD</span></footer>
+  </main>
+  <script src="diagnostico.js?v=rede1"></script>
+  <script>
+    (() => {
+      "use strict";
+      const el = id => document.getElementById(id);
+      const compacto = parent !== window && new URLSearchParams(location.search).get("compacto") === "1";
+      let fonte = window.MCDiag;
+      if (compacto) {
+        try {
+          if (parent.location.origin === location.origin) {
+            fonte = parent.MCDiag || fonte;
+            document.body.classList.add("compacto");
+            el("fechar").hidden = false;
+            el("fechar").onclick = () => parent.postMessage("mc:fechar-diagnostico",location.origin);
+            document.addEventListener("keydown", e => { if (e.key === "Escape") el("fechar").click(); });
+          }
+        } catch { /* Sem acesso à janela de origem. */ }
+      }
+      const temas = new Map([["nt","Novo Testamento"],["cinema","Filmes e Séries"],["lugares","Lugares"]]);
+      const formato = new Intl.DateTimeFormat("pt-BR", {timeZone:"America/Sao_Paulo", day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+      const hora = ms => formato.format(ms);
+      const duracao = ms => ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toLocaleString("pt-BR",{maximumFractionDigits:2}) + " s";
+      const rotulo = r => temas.get(r.edicao) + " · " + hora(r.inicio);
+      const situacao = r => r.encerrada ? "Sala encerrada" : "Último registro da sala";
+      const colocar = (id, valor) => {
+        if (el(id).textContent !== String(valor)) el(id).textContent = valor;
+      };
+      let lista = [], atual;
+      function limparCopia() {
+        el("manual").hidden = true;
+        el("texto").value = "";
+        colocar("mensagem", "");
+      }
+      function mostrar(r) {
+        if (r?.id !== atual?.id) limparCopia();
+        atual = r;
+        el("painel").hidden = !r;
+        el("vazio").hidden = !!r;
+        if (!r) return;
+        colocar("situacao", situacao(r));
+        colocar("atualizacao", "Atualização em " + hora(r.atualizado));
+        for (const campo of ["pico","confirmacoes","lentas","quedas","voltas","pausasRede","retomadas","pausasManuais"]) colocar(campo,r[campo]);
+        colocar("media", r.confirmacoes ? duracao(r.totalMs/r.confirmacoes) : "—");
+        colocar("maximo", r.confirmacoes ? duracao(r.maxMs) : "—");
+        colocar("duracao", duracao(r.pausaMs));
+        colocar("placar", r.placar ? "Sim" : "Não");
+        const aviso = fonte.temMemoriaVolatil?.() ? "Há dados só nesta aba. Copie o resumo antes de fechá-la ou recarregá-la." : "Disponível neste navegador até " + hora(r.expira) + ".";
+        colocar("aviso", aviso + " Horário de Brasília. O painel consulta os registros a cada 5 segundos.");
+      }
+      function atualizar() {
+        try {
+          const agora = Date.now();
+          const novos = fonte.listar().filter(r => temas.has(r.edicao) && r.expira > agora).sort((a,b) => b.inicio - a.inicio);
+          if (novos.length !== lista.length || novos.some((r,i) => lista[i].id !== r.id)) {
+            el("sala").replaceChildren(...novos.map((r,i) => new Option(rotulo(r),String(i))));
+          }
+          lista = novos;
+          const indice = Math.max(0, lista.findIndex(r => r.id === atual?.id));
+          if (lista.length) el("sala").selectedIndex = indice;
+          mostrar(lista[indice]);
+        } catch {
+          mostrar(null);
+          el("vazio").querySelector("h2").textContent = "Não foi possível ler os resumos";
+          el("vazio").querySelector("p").textContent = "Use a aba original da sala no navegador do mestre e confira se ele permite salvar dados do site.";
+        }
+      }
+      function resumo() {
+        const valores = Array.from(document.querySelectorAll("dl div"), linha =>
+          linha.querySelector("dt").textContent + " · " + linha.querySelector("dd").textContent);
+        return ["Mosaico Card · Diagnóstico da sala",rotulo(atual) + " (Brasília)",
+          situacao(atual) + " · " + hora(atual.atualizado), ...valores,
+          "Os tempos medem confirmações de jogadas, sem estimar a velocidade da internet.",
+          "Interrupção indica 30 s ou mais sem sinal. O tempo em pausa inclui só pausas de conexão concluídas."].join("\n");
+      }
+      el("sala").onchange = () => mostrar(lista[el("sala").selectedIndex]);
+      el("compartilhar").hidden = typeof navigator.share !== "function";
+      el("compartilhar").onclick = async () => {
+        const id = atual?.id;
+        atualizar();
+        if (!atual || atual.id !== id) return;
+        limparCopia();
+        try { await navigator.share({text:resumo()}); }
+        catch (erro) {
+          if (erro.name !== "AbortError" && atual?.id === id) colocar("mensagem", "Não foi possível compartilhar. Use Copiar resumo.");
+        }
+      };
+      el("copiar").onclick = async () => {
+        const id = atual?.id;
+        atualizar();
+        if (!atual || atual.id !== id) return;
+        limparCopia();
+        const texto = resumo();
+        try {
+          await navigator.clipboard.writeText(texto);
+          if (atual?.id === id) colocar("mensagem", "Resumo copiado. Cole na conversa para compartilhar.");
+        } catch {
+          if (atual?.id !== id || atual.expira <= Date.now()) return;
+          el("manual").hidden = false;
+          el("texto").value = texto;
+          el("texto").focus();
+          el("texto").select();
+        }
+      };
+      el("apagar").onclick = () => {
+        if (!atual || !confirm("Apagar o resumo de " + rotulo(atual) + " deste navegador? Essa ação preserva a sala e o placar.")) return;
+        const id = atual.id;
+        try {
+          fonte.apagar(id);
+          atualizar();
+          if (lista.some(r => r.id === id)) colocar("mensagem", "Não foi possível apagar o resumo.");
+        } catch { colocar("mensagem", "Não foi possível apagar o resumo."); }
+      };
+      atualizar();
+      window.addEventListener("pageshow", atualizar);
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizar(); });
+      setInterval(atualizar, 5000);
+    })();
+  </script>
+</body>
+</html>
