@@ -10,7 +10,7 @@
     "test": "npm run check && node tests/identidade.mjs && node tests/qr-sala.mjs && node tests/estrutura.mjs && node tests/regras.mjs && node tests/banco.mjs && node tests/sorteio.mjs && node tests/escolha.mjs && npm run test:lugares && npm --prefix filmes-e-series test && node tests/mesa.mjs && node tests/mesa-integracao.mjs",
     "report:capacity": "node tools/report-nt-capacity.mjs",
     "dev": "vite",
-    "test:firebase": "npx -y firebase-tools@15.10.1 emulators:exec --only firestore --project demo-mosaico-qa \"node tests/firestore.mjs\"",
+    "test:firebase": "npx -y firebase-tools@15.40.0 emulators:exec --only firestore --project demo-mosaico-qa \"node tests/firestore.mjs && node tests/diagnostico-firestore.mjs\"",
     "test:lugares": "node --check lugares/sessao.js && node --check lugares/bank-runtime.js && node --check lugares/game.js && node --check lugares/game-sala.js && node --check lugares/sala.js && node --check lugares/case-bussola.js && node tests/lugares.mjs"
   },
   "devDependencies": {
