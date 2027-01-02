@@ -76,7 +76,14 @@
     }
     return "<div class='sala-qr-fallback'>" + esc(url) + "</div>";
   }
-  function pronto(j) { return j && j.pronto === true; }
+  // O cadastro do nome e a confirmação da aba são etapas distintas.
+  function pronto(j) {
+    if (!j || j.pronto !== true) return false;
+    const d = sala.ultimoDoc;
+    if (d?.autoridade !== "mestre") return true;
+    return window.MC_MESA?.presente ? window.MC_MESA.presente(d, j.id)
+      : !!window.MC_MESA_CORE?.presente(d.presencas?.[j.id], Date.now());
+  }
   function todosProntos() { return sala.jogadores.length > 0 && sala.jogadores.every(pronto); }
   function impedimentoInicio() {
     const n = sala.jogadores.length;
@@ -87,7 +94,7 @@
     const pendentes = sala.jogadores.filter(function (j) { return !pronto(j); });
     if (pendentes.length) {
       const nomes = pendentes.map(function (j) { return j.nome || "Participante"; }).join(", ");
-      return "Ainda " + (pendentes.length === 1 ? "falta confirmar: " : "faltam confirmar: ") + nomes + ".";
+      return "Aguardando confirmação de " + nomes + ".";
     }
     return "";
   }
@@ -102,7 +109,7 @@
     el.innerHTML = jogadores.map(function (j) {
       const f = FORMAS[j.forma] || FORMAS.n;
       const papel = j.id === sala.mestre ? "Mestre" : "Jogador";
-      const estado = pronto(j) ? "pronto" : "preparando";
+      const estado = pronto(j) ? "pronto" : j.pronto ? "conectando…" : "preparando";
       return "<li><span>" + f.emoji + " " + esc(j.nome || papel) + "</span><small>" + papel + " · " + estado + "</small></li>";
     }).join("");
   }
@@ -121,14 +128,20 @@
       const tempo = recomendado ? " Tempo escolhido: " + sala.config.tempoPorJogada + " s; sugestão para " + n + ": " + recomendado + " s." : "";
       $("#lobby-nota").textContent = master
         ? "A sala está aberta. Comece pela demonstração de duas rodadas ou inicie a partida." + tempo
-        : "Tudo pronto. Aguarde o mestre iniciar a demonstração ou a partida." + tempo;
+        : "Aguarde o mestre iniciar a demonstração ou a partida." + tempo;
     }
     pintarSessaoLobby(master);
     pintarLista($("#lobby-lista"), sala.jogadores);
     const impedimento = impedimentoInicio();
     if ($("#lobby-prontidao")) {
-      $("#lobby-prontidao").textContent = (!master && impedimento ? "Aguarde o mestre preparar a sala." : impedimento) ||
+      $("#lobby-prontidao").textContent = impedimento ||
         sala.jogadores.length + (sala.jogadores.length === 1 ? " participante pronto." : " participantes prontos.");
+    }
+    const treino = $("#btn-treino");
+    if (treino) {
+      const liberado = todosProntos();
+      treino.setAttribute("aria-disabled", liberado ? "false" : "true");
+      treino.title = liberado ? "" : "Aguarde a confirmação dos participantes.";
     }
     const iniciar = $("#btn-iniciar-partida");
     if (iniciar) {
@@ -382,7 +395,9 @@
       tx.update(ref, { jogadores: jogadores, ultimaAtividade: firebase.firestore.FieldValue.serverTimestamp() });
     });
   }
+  let confirmandoEntrada = false;
   async function confirmarIdentidade() {
+    if (confirmandoEntrada) return;
     if (sala.demonstracao) {
       const nomeDemo = ($("#nome").value || "").trim();
       if (!nomeDemo) { setStatus("#entrar-status", "Digite o nome que a mesa vai ver."); return; }
@@ -396,13 +411,16 @@
     if (!nome) { setStatus("#entrar-status", "Digite o nome que a mesa vai ver."); return; }
     sala.uid = window.MC_FB.uid;
     sala.nome = nome;
+    confirmandoEntrada = true;
+    const btn = $("#btn-entrar-mesa"), voltar = $("#btn-voltar-open");
+    btn.setAttribute("aria-disabled", "true");
+    if (voltar) voltar.disabled = true;
     try {
-      if (sala.comoMestre && sala.codigo) {
-        await atualizarJogador(function (j) { j.nome = nome; j.forma = sala.forma; j.pronto = false; return j; });
-      } else {
+      if (!(sala.comoMestre && sala.codigo)) {
         const cod = (($("#cod") && $("#cod").value) || "").trim().toUpperCase();
         if (!cod) { setStatus("#entrar-status", "Digite o código da mesa."); return; }
         const ref = refSala(cod);
+        setStatus("#entrar-status", "Consultando a sala…");
         const atual = await ref.get();
         if(atual.exists) validarEdicao(atual.data());
         if (atual.exists && atual.data().autoridade === "mestre") {
@@ -433,10 +451,13 @@
         sala.online = true;
         ouvir(cod);
       }
-      sala.identidadePendente = false;
       await confirmarAssistencia();
     } catch (e) {
       setStatus("#entrar-status", e.message || "Não foi possível entrar.");
+    } finally {
+      confirmandoEntrada = false;
+      btn.removeAttribute("aria-disabled");
+      if (voltar) voltar.disabled = false;
     }
   }
   async function confirmarAssistencia() {
@@ -447,12 +468,42 @@
       show("demo-lobby");
       return;
     }
-    try {
-      if (souMestre() || !sala.ultimoDoc || sala.ultimoDoc.autoridade !== "mestre") await atualizarJogador(function (j) { j.pronto = true; return j; });
-      if (window.MC_MESA) await window.MC_MESA.conectar();
-      if (sala.fase === "lobby") show("lobby");
-    } catch (e) {
-      setStatus("#entrar-status", "Não foi possível confirmar sua entrada. " + (e.message || ""));
+    const codigo = sala.codigo, uid = sala.uid;
+    const mesmaEntrada = () => sala.codigo === codigo && sala.uid === uid && sala.online;
+    let gravarNome = souMestre() || sala.ultimoDoc?.autoridade !== "mestre";
+    setStatus("#entrar-status", "Confirmando sua conexão com a sala…");
+    // Repetir somente a etapa que falhou. Não refazer o pedido de vaga já aceito.
+    for (let tentativa = 0; mesmaEntrada(); tentativa++) {
+      try {
+        if (gravarNome) {
+          await atualizarJogador(function (j) {
+            if (souMestre()) { j.nome = sala.nome; j.forma = sala.forma; }
+            j.pronto = true; return j;
+          });
+          gravarNome = false;
+        }
+        if (!mesmaEntrada()) return;
+        if (!window.MC_FB.ready) throw Object.assign(new Error("Firebase reconectando."), { code: "unavailable" });
+        if (window.MC_MESA) await window.MC_MESA.conectar();
+        if (!mesmaEntrada()) return;
+        sala.identidadePendente = false;
+        setStatus("#entrar-status", "");
+        if (sala.fase === "lobby") show("lobby");
+        return;
+      } catch (e) {
+        if (!mesmaEntrada()) return;
+        // Sob concorrência o Firestore também pode sinalizar um conflito de versão como FAILED_PRECONDITION.
+        const conflito = /stored version .*does not match the required base version/i.test(e.message || "");
+        const transitorio = conflito || ["aborted", "unavailable", "deadline-exceeded", "resource-exhausted"].includes(e.code) || !navigator.onLine;
+        if (!transitorio || tentativa >= 8) {
+          const detalhe = transitorio || e.code ? "" : (e.message || "") + " ";
+          setStatus("#entrar-status", "Não foi possível confirmar sua entrada. " + detalhe + "Tente novamente.");
+          return;
+        }
+        setStatus("#entrar-status", "Sua vaga está reservada. Tentando confirmar a conexão novamente…");
+        await new Promise(resolve => setTimeout(resolve, Math.min(8000, 600 * 2 ** tentativa) + Math.random() * 300));
+        if (!sala.identidadePendente && !gravarNome) return;
+      }
     }
   }
 
@@ -562,6 +613,11 @@
     $("#btn-entrar-mesa")?.addEventListener("click", confirmarIdentidade);
     $("#btn-confirmar-assistencia")?.addEventListener("click", confirmarAssistencia);
     $("#btn-iniciar-partida")?.addEventListener("click", iniciarPartida);
+    $("#btn-treino")?.addEventListener("click", function (e) {
+      if (todosProntos()) return;
+      e.stopImmediatePropagation();
+      setStatus("#lobby-prontidao", impedimentoInicio() || "Aguarde a confirmação dos participantes.");
+    }, true);
     $("#btn-abrir-telao")?.addEventListener("click", function () { if (sala.codigo) window.open(joinUrl(sala.codigo, true), "mosaico-telao"); });
     $("#btn-lobby-voltar")?.addEventListener("click", function () { if (souMestre()) encerrarSala(); else if (window.MC_MESA) window.MC_MESA.sair(); else resetarSala(); });
     $("#btn-encerrar-sala")?.addEventListener("click", encerrarSala);

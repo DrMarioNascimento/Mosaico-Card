@@ -20,6 +20,33 @@ for (const [edicao, arquivo, key, rules] of [
  }
  function cmd(d,id,tipo,extra={},now=2000) { return {c:{tipo,id:'cmd'+(++serial),partidaId:d.snap.partidaId,turnoId:d.snap.turnoId,...extra},ctx:{uid:id,aba:id,agora:now}}; }
  function apply(d,id,tipo,extra={},now=2000) { const {c,ctx}=cmd(d,id,tipo,extra,now); return C.executar(d,c,ctx,rules); }
+ // A confirmação do servidor prevalece sobre celulares 31 s fora de hora.
+ for (const desvio of [-31000,31000]) {
+   const visto=100500+desvio;
+   for (const recebido of [100500, {seconds:100,nanoseconds:500000000}, {toMillis:()=>100500}]) {
+     const sinal={visto,ate:visto+30000,recebido};
+     assert.equal(C.instantePresenca(sinal),100500);
+     assert.equal(C.presente(sinal,130499),true);
+     assert.equal(C.presente(sinal,130500),false);
+     assert.equal(C.presente({...sinal,saiu:true},100500),false);
+   }
+ }
+ assert.equal(C.presente({ate:1000},999),true);
+ assert.equal(C.presente({ate:1000},1000),false);
+ // Uma aba que concluiu a demonstração continua apta a responder na partida.
+ {
+   let x=sala(12,'classica');
+   const antes=x.snap, novoCampo=antes.campos[0];
+   antes.finaisProntos=Object.fromEntries(x.ordem.map(id=>[id,true]));
+   antes.respostasFinais={p0:{antigo:'valor'}};
+   x.snap=C.preparar(antes,{partidaId:'nova',pecas:antes.catalogo,campos:antes.campos,caso:antes.caso,ordem:x.ordem},1500);
+   assert.deepEqual(x.snap.finaisProntos,{});
+   assert.deepEqual(x.snap.respostasFinais,{});
+   assert.equal(antes.finaisProntos.p0,true);
+   x=apply(x,'p0','encerrar');
+   for(const id of x.ordem) x=apply(x,id,'final',{respostas:{[novoCampo.id]:novoCampo.resposta}},3000);
+   assert.equal(Object.keys(x.snap.respostasFinais).length,12);
+ }
  // Demonstração livre: duas rodadas, escolha de Arriscar na primeira vez e placar.
  for (let n=1;n<=12;n++) for (const modalidade of ['classica','maratonar']) {
    let d=sala(n,modalidade,true), jogadas=0;
@@ -34,6 +61,7 @@ for (const [edicao, arquivo, key, rules] of [
    }
    assert.equal(d.snap.vez,Math.max(4,n)*2);
    assert.equal(d.snap.fase,'fechamento',`${n} ${modalidade}`);
+   assert.equal(d.snap.fechamentoIniciaEm,2000);
    assert.equal(d.snap.fechamentoTerminaEm,27000);
    assert.ok(d.snap.ledger.some(e=>e.jogadorId==='p0' && e.campoId===primeira.id));
    const final=d.snap.campos.find(c=>!d.snap.resolvidosGlobais[c.id] && !d.snap.errosPorJogador.p0[c.id]);
@@ -81,6 +109,55 @@ for (const [edicao, arquivo, key, rules] of [
  assert.deepEqual(apply(d,'p0','pausar',{pausarAgora:false},10001),d);
  assert.equal(C.pausaDeConexao({pausado:true,log:"Partida pausada pelo mestre."}),false);
  assert.equal(C.pausaDeConexao({pausado:true,log:"Pausa de conexão. O mestre pode retomar, passar a vez ou suspender quem saiu."}),true);
+ // Uma troca durante a pausa não deixa os 5 s antigos na vez ou na fase seguinte.
+ for (const conexao of [false,true]) for (const tipo of ['pular','suspender']) {
+   let x=apply(sala(12,'classica'),'p0','pular');
+   const limite=x.snap.partidaTerminaEm;
+   C.pausar(x.snap,42000,'Pausa',conexao);
+   assert.equal(x.snap.pausaRestanteTurno,5000);
+   x=apply(x,'p0',tipo,{jogador:'p1'},75000);
+   assert.equal(x.snap.vez,2);
+   assert.equal(x.snap.pausado,true);
+   assert.equal(C.pausaDeConexao(x.snap),conexao);
+   assert.equal(x.snap.pausaRestanteTurno,45000);
+   x=apply(x,'p0','pausar',{pausarAgora:false},80000);
+   assert.equal(x.snap.turnoTerminaEm,125000);
+   assert.equal(x.snap.partidaTerminaEm,limite+38000);
+   assert.equal(x.snap.pausasMs,38000);
+   assert.equal(x.snap.pausasNoGrupo,5000);
+
+   x=sala(12,'classica');
+   const fim=1000+36*45000;
+   x.snap.partidaTerminaEm=fim;
+   for(let i=0;i<35;i++) x=apply(x,'p0','relogio',{},x.snap.turnoTerminaEm);
+   assert.equal(x.snap.turnoId,36);
+   C.pausar(x.snap,fim-5000,'Pausa',conexao);
+   x=apply(x,'p0',tipo,{jogador:'p11'},fim+28000);
+   assert.equal(x.snap.fase,'fechamento');
+   assert.equal(x.snap.fechamentoIniciaEm,fim+28000);
+   assert.equal(x.snap.pausado,true);
+   assert.equal(C.pausaDeConexao(x.snap),conexao);
+   assert.equal(x.snap.pausaRestanteFechamento,60000);
+   x=apply(x,'p0','pausar',{pausarAgora:false},fim+50000);
+   assert.equal(x.snap.fechamentoTerminaEm,fim+110000);
+   x=apply(x,'p0','relogio',{},fim+109999);
+   assert.equal(x.snap.fase,'fechamento');
+   x=apply(x,'p0','relogio',{},fim+110000);
+   assert.equal(x.snap.fase,'judge');
+   assert.equal(x.snap.ranking.length,12);
+ }
+ // Encerrar a fase manualmente e suspender sem trocar a vez também preservam a pausa.
+ for(const treino of [true,false]){
+   let x=sala(12,'classica',treino);
+   x=apply(x,'p0','pausar',{},41000);
+   x=apply(x,'p0','suspender',{jogador:'p2'},42000);
+   assert.equal(x.snap.pausaRestanteTurno,treino?0:5000);
+   x=apply(x,'p0','encerrar',{},60000);
+   assert.equal(x.snap.pausado,true);
+   assert.equal(x.snap.pausaRestanteFechamento,treino?25000:60000);
+   x=apply(x,'p0','pausar',{},70000);
+   assert.equal(x.snap.fechamentoTerminaEm,treino?95000:130000);
+ }
  // Pausas longas não alteram a faixa de pontos nem o instante do início da vez.
  for (const [inicio,terco] of [[10999,1],[11000,2],[21000,3]]) {
   let x=sala(2,'classica');
@@ -97,6 +174,19 @@ for (const [edicao, arquivo, key, rules] of [
  }
  // Fechamento salva no mesmo estado canônico; não perde respostas em reload ou corrida com apuração.
  d=apply(d,'p0','encerrar',{},10000);
+ assert.equal(d.snap.fechamentoIniciaEm,10000);
+ // O pedido foi recebido a tempo, mas o mestre só conseguiu processá-lo após o prazo.
+ {
+   const {c,ctx}=cmd(d,'p1','final',{respostas:{[campo.id]:campo.resposta}},71000);
+   const processar=recebido=>C.executar(d,c,{...ctx,recebido},rules);
+   assert.throws(()=>processar(9999),/terminou/);
+   assert.equal(processar(10000).snap.respostasFinais.p1[campo.id],campo.resposta);
+   assert.equal(processar(69999).snap.respostasFinais.p1[campo.id],campo.resposta);
+   assert.throws(()=>processar(70000),/terminou/);
+   assert.throws(()=>C.executar(d,{...c,recebido:69000},ctx,rules),/terminou/);
+   const pausada=apply(d,'p0','pausar',{},12000);
+   assert.throws(()=>C.executar(pausada,c,{...ctx,recebido:13000},rules),/pausado/);
+ }
  d=apply(d,'p1','final',{respostas:{[campo.id]:campo.resposta}},11000);
  assert.equal(d.snap.respostasFinais.p1[campo.id],campo.resposta);
  assert.throws(()=>apply(d,'p1','final',{respostas:{}},70001),/terminou/);

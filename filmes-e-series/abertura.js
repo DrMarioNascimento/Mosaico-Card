@@ -58,10 +58,72 @@
     const criar = document.getElementById("btn-abrir-mesa");
     if (criar) criar.focus();
   });
-  document.getElementById("welcome-start").addEventListener("click", function () {
+  // A capa pode aparecer antes do Firebase e do banco de casos. O convite e os
+  // comandos da sala só ficam prontos depois dos ouvintes de DOMContentLoaded.
+  const inicio = document.getElementById("welcome-start");
+  const convite = new URLSearchParams(location.search).get("sala");
+  const aviso = document.getElementById("abertura-status");
+  const mensagem = aviso.querySelector("span");
+  const repetir = aviso.querySelector("button");
+  let pendente = null, espera, falhou = false;
+
+  function informar(texto, erro) {
+    mensagem.textContent = texto;
+    repetir.hidden = !erro;
+    aviso.hidden = false;
+  }
+
+  function esperar(ev) {
+    const botao = ev.currentTarget;
+    if (!falhou && !pendente && botao === inicio && !convite && window.MC_SALA) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    if (falhou || pendente) return;
+    pendente = botao;
+    botao.setAttribute("aria-busy", "true");
+    informar("Carregando o jogo… Vamos continuar automaticamente.", false);
+    espera = setTimeout(function () {
+      informar("O jogo ainda está carregando. Aguarde ou tente novamente.", true);
+    }, 30000);
+  }
+
+  // A captura no botão preserva a verificação da conta no documento. Depois
+  // do login, a abertura da configuração passa pelo mesmo fluxo de espera.
+  const controles = document.querySelectorAll("#welcome-start, #btn-abrir-mesa, #btn-abrir-com-mesa, #btn-ir-entrar, #btn-recuperar, #go-rule");
+  controles.forEach(function (botao) { botao.addEventListener("click", esperar, true); });
+  inicio.addEventListener("click", function () {
     if (window.MC_SALA.codigoConvite) window.MC_SALA.continuarConvite();
     else window.MC_SALA.show("open");
   });
+
+  window.addEventListener("DOMContentLoaded", function () {
+    const banco = window.MC_NT_BANK || window.MC_CINEMA_BANK || window.MC_LUGARES_BANK;
+    const semCasos = !banco?.order?.length || !banco.elegiveis || !banco.sortear;
+    clearTimeout(espera);
+    const botao = pendente;
+    pendente = null;
+    if (botao) botao.removeAttribute("aria-busy");
+    if (semCasos || !window.MC_SALA || !window.MC_MESA || !window.MC_GAME_ENGINE || !window.MC_FB?.verificarMestre) {
+      falhou = true;
+      controles.forEach(function (b) { b.disabled = true; });
+      const texto = semCasos ? "As cartas desta edição não carregaram." : "O jogo não terminou de carregar.";
+      informar(texto + " Confira a conexão e tente novamente.", true);
+      return;
+    }
+    aviso.hidden = true;
+    controles.forEach(function (b) { b.removeEventListener("click", esperar, true); });
+    if (botao?.closest(".scene.active") && !window.MC_SALA.codigo && !window.MC_SALA.telao) botao.click();
+  }, { once: true });
+
+  // O primeiro toque pode ter ocorrido durante o download deste arquivo.
+  inicio.removeAttribute("onclick");
+  if (inicio.dataset.toque) {
+    delete inicio.dataset.toque;
+    inicio.removeAttribute("aria-busy");
+    inicio.firstChild.textContent = inicio.dataset.legenda;
+    delete inicio.dataset.legenda;
+    inicio.click();
+  }
 
   function encaixarTituloNaCitacao() {
     const titulo = document.getElementById("caso-titulo");

@@ -32,7 +32,19 @@ Quando a conexão volta, a aba ativa do mestre confirma as presenças e retoma a
 
 Em outro aparelho, o mestre gera token aleatório de 128 bits, válido por 5 minutos e um uso. Guarda-se SHA-256; o mestre valida o token recebido em pedido privado e troca apenas o UID vinculado ao lugar original. O vínculo antigo perde as permissões de presença. O mestre recupera sua própria sessão pela conta Google. A recuperação com hash exige HTTPS.
 
+## Entrada e fechamento com conexão limitada
+
+A abertura guarda o primeiro toque enquanto os scripts carregam. Se o banco de casos da edição falhar, a interface informa o problema e oferece nova tentativa. O cadastro de um nome reserva o lugar. A demonstração e a partida exigem a confirmação da presença de todos. Cada aparelho repete apenas a etapa pendente em caso de falha temporária. O painel informa quais participantes ainda estão confirmando o acesso.
+
+Os sinais usam o instante confirmado pelo Firestore em `recebido` para calcular a validade da presença. Na ausência desse campo, salas anteriores ainda usam `ate`. Cada cliente estima a diferença entre seu relógio e o do servidor a partir de sua própria gravação. A alteração de turno ou fase durante uma pausa recalcula o tempo que pertence ao novo turno ou fechamento.
+
+Cada toque no fechamento agrega as escolhas anteriores do jogador ao pedido privado. O cliente mostra as escolhas pendentes durante o envio. O mestre lê em conjunto os pedidos disponíveis, confere o participante, a aba e o identificador e publica o estado da sala com os recibos individuais na mesma transação. Para decidir se uma resposta está no prazo, considera o campo `criado` atribuído pelo servidor. Uma resposta que só alcançar o servidor depois do limite poderá ficar fora da apuração.
+
+Antes de apurar, a transação verifica também os pedidos individuais dos participantes, mesmo que a notificação ainda esteja a caminho. Falhas transitórias do comando do relógio provocam nova tentativa automática com o mesmo identificador. A transição entre demonstração e partida limpa as confirmações de fechamento da fase anterior.
+
 ## Verificação
+
+A integração de mesa testa dois toques separados por 950 ms, o segundo a 250 ms do prazo, com o evento de entrega atrasado até a apuração. Também injeta falha transitória na transação do relógio, repete a entrega e confere que os dois jogadores veem o mesmo placar sem pontuação duplicada.
 
 - `npm test`: bancos e regras anteriores; ambos os formatos, edições e 2–12 pessoas; duas rodadas e uma especial; acertos simultâneos, captura disputada, recibos, identidades/abas incorretas, rodízio ímpar, pausa e pontuação.
 - Integração DOM com transporte em memória: botões, ocultação de configurações, refresh de jogador/mestre, duas abas, confirmação perdida, ausência longa e token usado uma vez.

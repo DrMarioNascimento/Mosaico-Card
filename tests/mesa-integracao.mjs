@@ -355,7 +355,8 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  // No fechamento, a pausa automática aguarda a volta da pessoa que faltava.
  {
   const copia=clone(server.docs.get(caminho)), antes=copia.snap.fechamentoTerminaEm;
-  copia.presencas.pessoa.ate=server.agora-1;
+  // O servidor confirmou a última presença há mais de 30 segundos.
+  Object.assign(copia.presencas.pessoa,{recebido:server.agora-30001,visto:server.agora-30001,ate:server.agora-1});
   server.gravar(caminho,copia);await flush();await master.w.MC_MESA.conectar();await flush();
   const pausa=server.docs.get(caminho).snap;
   assert.ok(pausa.pausado && pausa.pausaConexao);
@@ -380,6 +381,7 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  click(master,'#btn-iniciar-partida');await flush();
  assert.equal(master.w.MC_GAME_ENGINE.state.protocolo,3);assert.equal(master.w.MC_GAME_ENGINE.state.treino,false);assert.equal(player.w.MC_GAME_ENGINE.state.treino,false);
  assert.equal(master.w.MC_GAME_ENGINE.state.saldosPorJogador.pessoa,12);assert.equal(master.w.MC_SALA.ultimoDoc.ordem.length,2);
+ for(const a of [master,player])assert.deepEqual(clone(a.w.MC_GAME_ENGINE.state.finaisProntos),{},'O treino não bloqueia a próxima resposta');
  if(modo){
    const id=master.w.MC_SALA.ultimoDoc.pautaId;
    if(edicao==='nt')assert.equal(id.endsWith('-devocional'),modo==='devocional');
@@ -473,6 +475,52 @@ for(const [edicao, modo] of [['cinema'], ['nt', 'devocional'], ['nt', 'pastor'],
  assert.equal(nova.w.MC_GAME_ENGINE.state.saldosPorJogador.pessoa,saldoDepois);
  const intruso=await abrir(server,edicao,'outra-identidade');click(intruso,'#btn-recuperar');fill(intruso,'#recuperar-token',token);click(intruso,'#recuperar-enviar');await ate(()=>intruso.w.document.querySelector('#recuperar-erro').textContent);await flush();assert.match(intruso.w.document.querySelector('#recuperar-erro').textContent,/inválido|usado/);
  assert.equal(player.w.MC_MESA.suaVez(),false);
+ // Um convidado com o relógio atrasado entra pelo mesmo lugar recuperado.
+ // O servidor confirma presença e as duas escolhas permanecem no mesmo pedido,
+ // mesmo com a notificação ao mestre retida até depois do prazo.
+ {
+  const db=master.w.MC_FB.db, relogio=master.w.MC_MESA;
+  nova.w.Date.now=()=>server.agora-31000;
+  await nova.w.MC_MESA.conectar();await flush();
+  assert.equal(nova.w.MC_MESA.agoraSala(),server.agora);
+  assert.ok(relogio.presente(server.docs.get(caminho),'pessoa'));
+  assert.ok(await relogio.controle('encerrar-fase'));await flush();
+  const estado=()=>server.docs.get(caminho).snap;
+  assert.equal(estado().fase,'fechamento');
+  server.agora=estado().fechamentoTerminaEm-1200;
+  // Os pulsos continuam durante a espera, sem pular um período de 30 s.
+  const dados=server.docs.get(caminho);
+  for(const p of Object.values(dados.presencas))Object.assign(p,{visto:server.agora,recebido:server.agora,ate:server.agora+30000});
+  server.gravar(caminho,dados);await flush();
+  const canal=caminho+'/pedidos', assinantes=server.collectionListeners.get(canal);
+  server.collectionListeners.delete(canal);
+  const botoes=[...nova.w.document.querySelectorAll('[data-final-campo]')];
+  const a=botoes[0],b=botoes.find(el=>el.dataset.finalCampo!==a.dataset.finalCampo);
+  assert.ok(a&&b);a.click();await flush();
+  server.agora+=950;
+  assert.equal(b.disabled,false);b.click();await flush();
+  const pedido=server.docs.get(canal+'/identidade-nova');
+  const respostas={[a.dataset.finalCampo]:a.dataset.finalValor,[b.dataset.finalCampo]:b.dataset.finalValor};
+  assert.deepEqual(JSON.parse(pedido.payload).respostas,respostas);
+  assert.equal(estado().respostasFinais.pessoa,undefined);
+  server.agora+=250;
+  const run=db.runTransaction;
+  db.runTransaction=async()=>{throw Object.assign(new Error('Rede indisponível'),{code:'unavailable'});};
+  relogio.tick();await flush();db.runTransaction=run;
+  assert.equal(estado().fase,'fechamento');
+  server.agora+=1200;
+  relogio.tick();await flush();
+  assert.equal(estado().fase,'judge','O mestre tenta de novo automaticamente');
+  assert.deepEqual(estado().respostasFinais.pessoa,respostas);
+  assert.equal(server.docs.get(canal+'/identidade-nova').resultado.ok,true);
+  const placar=clone(estado().ranking);
+  assert.equal(placar.length,2);
+  server.collectionListeners.set(canal,assinantes);
+  server.notificar(canal+'/identidade-nova');relogio.tick();await flush();
+  assert.deepEqual(estado().ranking,placar,'Uma entrega repetida não duplica os pontos');
+  assert.deepEqual(clone(nova.w.MC_GAME_ENGINE.state.ranking),clone(master.w.MC_GAME_ENGINE.state.ranking));
+  console.log('ok horário, dois toques, último segundo, apuração e nova tentativa automática — '+edicao);
+ }
  // A limpeza só pode começar depois da confirmação na aba ativa do mestre.
  await assert.rejects(nova.w.MC_MESA.encerrarSala(),/aba ativa do mestre/);
  const mestreDuplicado=await abrir(server,edicao,'mestre',{storage:master.save().storage,google:true});

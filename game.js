@@ -86,7 +86,7 @@
     const s = Math.max(0, Math.ceil(Number(segundos) || 0));
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   }
-  function tempoRestante(deadline) { return deadline ? Math.max(0, (Number(deadline) - Date.now()) / 1000) : 0; }
+  function tempoRestante(deadline) { return deadline ? Math.max(0, (Number(deadline) - (window.MC_MESA?.agoraSala?.() ?? Date.now())) / 1000) : 0; }
 
   // Embaralha as alternativas numa ordem fixa por pauta e campo (igual para todos os jogadores da mesa),
   // para que a resposta certa não fique sempre na primeira posição.
@@ -264,7 +264,7 @@
     prepararJogadores(jogadores, false);
     const bonus = distribuir();
     state.iniciando = jogoOnline();
-    const agora = Date.now();
+    const agora = window.MC_MESA?.agoraSala?.() ?? Date.now();
     const total = REGRAS.calcularTempoTotal(CAMPOS.length, ORDEM.length, state.config.tempoPorJogada, state.config.duracao);
     state.partidaIniciaEm = agora;
     state.partidaTerminaEm = agora + total.segundos * 1000;

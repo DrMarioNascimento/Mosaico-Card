@@ -19,7 +19,24 @@
   }
   function dono(j) { return j.authUid || j.id; }
   function participante(data, uid) { return (data.jogadores || []).find(j => dono(j) === uid); }
-  function presente(p, agora) { return !!(p && p.ate > agora && !p.saiu); }
+  // O horário do telefone pode estar adiantado ou atrasado. Quando disponível,
+  // o recebimento confirmado pelo Firestore é a referência para os 30 segundos.
+  function recebidoEm(p) {
+    const t = p?.recebido;
+    if (Number.isFinite(t)) return t;
+    if (typeof t?.toMillis === "function") return t.toMillis();
+    if (Number.isFinite(t?.seconds)) return t.seconds * 1000 + (t.nanoseconds || 0) / 1e6;
+    return NaN;
+  }
+  function instantePresenca(p) {
+    const recebido = recebidoEm(p);
+    return Number.isFinite(recebido) ? recebido : p?.visto;
+  }
+  function presente(p, agora) {
+    if (!p || p.saiu) return false;
+    const recebido = recebidoEm(p);
+    return (Number.isFinite(recebido) ? recebido + GRACA : p.ate) > agora;
+  }
   function pausaDeConexao(s) {
     // As salas abertas antes da atualização só têm a mensagem original.
     return !!(s && s.pausado && (s.pausaConexao === true ||
@@ -50,6 +67,19 @@
     s.log = "Partida retomada.";
     return true;
   }
+  // Ao passar ou suspender uma vez em pausa, congele o relógio da nova
+  // vez ou fase e contabilize a espera anterior no grupo que terminou.
+  function atualizarPausa(s, anterior, agora) {
+    if (!anterior.pausado || (s.turnoId === anterior.turnoId && s.fase === anterior.fase)) return;
+    if (!["deal", "fechamento"].includes(s.fase)) { s.pausado = false; return; }
+    s.pausado = true;
+    s.pausaConexao = pausaDeConexao(anterior);
+    s.pausasMs = (s.pausasMs || 0) + Math.max(0, agora - (anterior.pausaEm ?? agora));
+    s.pausaEm = agora;
+    s.partidaTerminaEm = agora + s.pausaRestantePartida;
+    s.pausaRestanteTurno = s.fase === "deal" && !s.treino ? Math.max(0, s.turnoTerminaEm - agora) : 0;
+    s.pausaRestanteFechamento = s.fase === "fechamento" ? Math.max(0, s.fechamentoTerminaEm - agora) : 0;
+  }
   function preparar(s, dados, agora) {
     const novo = clone(s);
     novo.protocolo = 3;
@@ -64,6 +94,8 @@
     novo.recibos = {};
     novo.resultados = {};
     novo.respostasFinais = {};
+    novo.finaisProntos = {};
+    novo.fechamentoIniciaEm = null;
     novo.catalogo = clone(dados.pecas);
     novo.campos = clone(dados.campos);
     novo.caso = clone(dados.caso);
@@ -159,6 +191,12 @@
     })));
     s.fase = "judge";
   }
+  function iniciarFechamento(s, agora) {
+    s.fase = "fechamento";
+    s.fechamentoIniciaEm = agora;
+    s.fechamentoTerminaEm = agora + (treinoLivre(s) ? 25000 : 60000);
+    s.finaisProntos = {};
+  }
   function fecharTreino(s, ordem, regras, agora) {
     s.turnoTerminaEm = null;
     s.pausado = false;
@@ -166,9 +204,7 @@
       apurar(s, ordem, regras, agora);
       return;
     }
-    s.fase = "fechamento";
-    s.fechamentoTerminaEm = agora + 25000;
-    s.finaisProntos = {};
+    iniciarFechamento(s, agora);
   }
 
   function avancar(s, ordem, regras, agora) {
@@ -186,9 +222,11 @@
       return;
     }
     if (s.campos.every(c => s.resolvidosGlobais[c.id])) { apurar(s, ordem, regras, agora); return; }
-    if (agora >= s.partidaTerminaEm) s.encerrarAoFimDoCiclo = true;
+    // O tempo parado não determina o fim da partida.
+    // Passar a última vez prevista ainda permite os 60 s de fechamento.
+    if (s.pausado ? s.pausaRestantePartida <= s.pausaRestanteTurno : agora >= s.partidaTerminaEm) s.encerrarAoFimDoCiclo = true;
     if (s.encerrarAoFimDoCiclo && s.vez % ordem.length === 0) {
-      s.fase = "fechamento"; s.fechamentoTerminaEm = agora + 60000; return;
+      iniciarFechamento(s, agora); return;
     }
     s.turnoTerminaEm = agora + s.config.tempoPorJogada * 1000;
   }
@@ -281,7 +319,10 @@
     exigir(presente((d.presencas || {})[j.id], agora) && d.presencas[j.id].aba === ctx.aba, "Esta sessão está aberta em outra aba ou perdeu a conexão.");
     if (s.recibos[comando.id]) return d;
     if (comando.tipo === "final") {
-      exigir(s.fase === "fechamento" && !s.pausado && agora < s.fechamentoTerminaEm, "O fechamento já terminou ou está pausado.");
+      // Somente o contexto da transação pode fornecer o horário do servidor.
+      const instante = Number.isFinite(ctx.recebido) ? ctx.recebido : agora;
+      exigir(s.fase === "fechamento" && !s.pausado && instante >= (s.fechamentoIniciaEm || 0) &&
+        instante < s.fechamentoTerminaEm, "O fechamento já terminou ou está pausado.");
       exigir(!s.finaisProntos?.[j.id], "Você já concluiu o fechamento.");
       Object.entries(comando.respostas).forEach(([campoId, valor]) => {
         const campo = s.campos.find(c => c.id === campoId);
@@ -315,7 +356,7 @@
       } else if (comando.tipo === "encerrar") {
         if (treinoLivre(s) && s.fase === "deal") fecharTreino(s, d.ordem, regras, agora);
         else if (s.treino && !treinoLivre(s)) s.fase = "treino-fim";
-        else if (s.fase === "deal") { s.fase = "fechamento"; s.fechamentoTerminaEm = agora + 60000; s.pausado = false; }
+        else if (s.fase === "deal") iniciarFechamento(s, agora);
         else if (s.fase === "fechamento") apurar(s, d.ordem, regras, agora);
       } else if (comando.tipo === "pular") { exigir(s.fase === "deal", "Não há vez para passar."); resolver(s, d.ordem, regras, agora, true); }
       else if (comando.tipo === "relogio") {
@@ -336,6 +377,7 @@
       grupo(s, d.ordem).forEach(id => { if (s.suspensos[id]) s.escolhas[id] = { tipo: "passar" }; });
       if (grupo(s, d.ordem).every(id => s.escolhas[id])) resolver(s, d.ordem, regras, agora, false);
     }
+    atualizarPausa(s, data.snap, agora);
     if (!s.pausado || !["deal", "fechamento"].includes(s.fase)) s.pausaConexao = false;
     s.recibos[comando.id] = true;
     const keys = Object.keys(s.recibos); keys.slice(0, Math.max(0, keys.length - 200)).forEach(k => delete s.recibos[k]);
@@ -376,5 +418,5 @@
     if (p.tipo === "arriscar") { cmd.campo = p.campo; cmd.valor = p.valor; }
     return cmd;
   }
-  return { clone, GRACA, grupo, dono, participante, presente, pausar, pausaDeConexao, retomar, preparar, treino, treinoLivre, passoTreino, acaoTreino, executar };
+  return { clone, GRACA, grupo, dono, participante, instantePresenca, presente, pausar, pausaDeConexao, retomar, preparar, treino, treinoLivre, passoTreino, acaoTreino, executar };
 });

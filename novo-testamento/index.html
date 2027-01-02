@@ -33,7 +33,7 @@
         <img class="welcome-bible" src="assets/abertura/biblia-aberta-v1.png" width="1536" height="1024" alt="" fetchpriority="high" draggable="false">
         <img class="welcome-piece" src="assets/abertura/peca-dourada-frontal-v2.png" width="1280" height="1280" alt="" draggable="false">
       </div>
-      <button type="button" id="welcome-start">Teste seu conhecimento! <span aria-hidden="true">→</span></button>
+      <button type="button" id="welcome-start" onclick="this.dataset.legenda=this.dataset.legenda||this.firstChild.textContent; this.dataset.toque=1; this.setAttribute('aria-busy','true'); this.firstChild.textContent='Carregando o jogo…'">Teste seu conhecimento! <span aria-hidden="true">→</span></button>
     </div>
   </section>
   <section class="scene" id="open">
@@ -441,15 +441,19 @@
   <button type="button" id="ajuda-sempre">Ajuda</button>
   <dialog id="risco-dialog" aria-labelledby="risco-titulo"><h2 id="risco-titulo">Confirmar resposta?</h2><p id="risco-resposta"></p><p>Acertou: pontua e não paga. Errou: perde 3 e essa questão fecha só para você.</p><p id="risco-tempo">O tempo da vez continua enquanto você escolhe.</p><div class="actions"><button type="button" id="risco-cancelar" class="ghost">Rever resposta</button><button type="button" id="risco-confirmar">Confirmar e arriscar</button></div></dialog>
   <dialog id="recuperar-dialog" aria-labelledby="recuperar-titulo"><h2 id="recuperar-titulo">Recuperar meu lugar</h2><p>O mestre gera um código no painel da sala. Ele devolve suas cartas e seu saldo a este aparelho.</p><label for="recuperar-token">Código de recuperação</label><input id="recuperar-token" autocomplete="off" spellcheck="false"><p id="recuperar-erro" role="alert"></p><div class="actions"><button type="button" id="recuperar-enviar">Recuperar acesso</button><button type="button" id="recuperar-fechar" class="ghost">Fechar</button></div></dialog>
+  <div id="abertura-status" role="status" aria-live="polite" hidden style="position:fixed;z-index:2147483001;inset:auto 12px max(16px,env(safe-area-inset-bottom));margin:auto;max-width:410px;padding:14px 16px;box-sizing:border-box;border:1px solid #cfa554;border-radius:14px;background:linear-gradient(#302214,#130e0a);box-shadow:0 6px 22px #0009;color:#fff1ce;text-align:center;font:600 15px/1.4 Inter,system-ui,sans-serif">
+    <span>O jogo não terminou de carregar. Confira a conexão e tente novamente.</span>
+    <button type="button" onclick="location.reload()" style="margin-top:10px;width:100%">Tentar novamente</button>
+  </div>
+  <script src="abertura.js?v=auditoria8" onerror="document.getElementById('abertura-status').hidden=false; document.getElementById('welcome-start').disabled=true"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
   <script src="qr.js?v=casa"></script>
   <script src="firebase.js?v=mesa10"></script>
-  <script src="sala.js?v=inatividade2"></script>
+  <script src="sala.js?v=auditoria8"></script>
   <!-- 16/10/2026: abrir sala só com Google da lista de mestres; entrar por código continua livre. -->
   <script src="mestre-acesso.js?v=google2"></script>
-  <script src="abertura.js?v=mesa12"></script>
   <script src="case-ovelha.js?v=mesa11"></script>
   <script src="cases-nt.js?v=ntnaa107"></script>
   <script src="case-mt23.js?v=1"></script>
@@ -458,9 +462,9 @@
   <script src="devocional-adaptar.js?v=1"></script>
   <script src="bank-runtime.js?v=modos-nt2"></script>
   <script src="game-core.js?v=mesa10"></script>
-  <script src="game.js?v=retomada1"></script>
+  <script src="game.js?v=auditoria8"></script>
   <script src="game-sala.js?v=colecoes1"></script>
-  <script src="mesa-core.js?v=retomada1"></script>
-  <script src="mesa-runtime.js?v=retomada1"></script>
+  <script src="mesa-core.js?v=auditoria8"></script>
+  <script src="mesa-runtime.js?v=auditoria8"></script>
 </body>
 </html>
