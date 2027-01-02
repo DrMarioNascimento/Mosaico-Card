@@ -87,7 +87,7 @@
     <section>
       <div id="vazio" role="status">
         <h2>Sem resumos neste navegador</h2>
-        <p>Use o mesmo aparelho e navegador do mestre. Se o navegador bloquear o armazenamento, abra o painel na aba original da sala antes de fechá-la. Os resumos duram até 48 horas desde a criação.</p>
+        <p>Use o mesmo aparelho e navegador do mestre. Se o navegador bloquear o armazenamento, abra o painel na aba original da sala antes de fechá-la. Os resumos locais duram até 48 horas desde a criação.</p>
       </div>
       <div id="painel" hidden>
         <label for="sala">Edição e início da sala</label>
@@ -124,13 +124,13 @@
           <summary>Como interpretar os números</summary>
           <p>Os tempos incluem o processamento dos pedidos recebidos no Firestore até a confirmação pelo mestre e as gravações diretas das jogadas dele. Esses tempos não medem a velocidade em Mb/s nem a espera até a atualização de todas as telas.</p>
           <p>Uma interrupção indica pelo menos 30 segundos sem sinal de presença. Isso também pode ocorrer se o celular suspender a aba. O tempo em pausa soma apenas as pausas de conexão concluídas que o mestre observou.</p>
-          <p>O resumo fica neste navegador por até 48 horas desde a criação da sala. Não contém nomes, e-mails, códigos de sala ou respostas.</p>
+          <p>A cópia local dura até 48 horas. Nas salas criadas em 02/01/2027, o jogo envia um resumo técnico agregado ao Firebase para o relatório do administrador. O resumo não contém nomes, e-mails, códigos da sala nem respostas. Apagar neste painel remove só a cópia local.</p>
         </details>
       </div>
     </section>
     <footer><a href="./">Voltar ao Mosaico Card</a><span>© Prof. Mário César Nascimento, PhD</span></footer>
   </main>
-  <script src="diagnostico.js?v=rede1"></script>
+  <script src="diagnostico.js?v=coleta02jan"></script>
   <script>
     (() => {
       "use strict";
@@ -239,8 +239,8 @@
         try {
           fonte.apagar(id);
           atualizar();
-          if (lista.some(r => r.id === id)) colocar("mensagem", "Não foi possível apagar o resumo.");
-        } catch { colocar("mensagem", "Não foi possível apagar o resumo."); }
+          if (lista.some(r => r.id === id)) colocar("mensagem", "Não foi possível apagar a cópia local.");
+        } catch { colocar("mensagem", "Não foi possível apagar a cópia local."); }
       };
       atualizar();
       window.addEventListener("pageshow", atualizar);

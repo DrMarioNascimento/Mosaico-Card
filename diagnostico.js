@@ -1,4 +1,4 @@
-// Leituras passivas de eventos da mesa. Não abre listeners de rede nem grava no Firestore.
+// Diagnóstico local, com envio agregado pelo mestre apenas para salas de 02/01/2027 em Brasília.
 (function () {
   "use strict";
   const prefixo = "mc:diagnostico:v1:", prazo = 48 * 3600000;
@@ -146,12 +146,77 @@
     }
     pausa = { rev, total, rede, ativa:!!s.pausado, quando:s.pausaEm };
   }
+  // A janela usa a criação da sala no servidor. Aceita atualizações até 06h do dia 3.
+  const dia = Date.UTC(2027, 0, 2, 3), fim = Date.UTC(2027, 0, 3, 3), limite = Date.UTC(2027, 0, 3, 9);
+  const intervalo = 60000;
+  let envio;
+  function autorizado(uid) {
+    const user = window.MC_FB?.auth?.currentUser;
+    return !!uid && user?.uid === uid && user.isAnonymous === false && ms() < limite;
+  }
+  async function referencia(id, uid) {
+    const chave = new TextEncoder().encode(id + ":" + uid);
+    const soma = new Uint8Array(await crypto.subtle.digest("SHA-256", chave));
+    const doc = Array.from(soma, b => b.toString(16).padStart(2, "0")).join("");
+    return window.MC_FB.db.collection("diagnosticos_20270102").doc(doc);
+  }
+  // A promessa da referência é compartilhada. As gravações entram na fila do próprio SDK
+  // na ordem de chamada, sem esperar pela resposta de rede para enfileirar o encerramento.
+  async function gravar(e, dados) {
+    try {
+      const ref = await (e.ref ||= referencia(dados.id, e.uid));
+      if (ignorar === dados.id || !autorizado(e.uid)) return;
+      await ref.set({ ...dados, recebido: window.firebase.firestore.FieldValue.serverTimestamp() });
+    } catch (_) {
+      if (e.ultimo !== dados || e !== envio || e.tentativas >= 3 || !autorizado(e.uid)) return;
+      e.tentativas++;
+      e.ref = null;
+      e.ultimo = null;
+      e.aguardar = setTimeout(proteger(() => publicar(true)), intervalo);
+    }
+  }
+  function publicar(forcar = false) {
+    const e = envio, r = atual;
+    if (!r || !e || e.id !== r.id || ignorar === r.id || !autorizado(e.uid)) return;
+    // Lista explícita. O SDK não recebe o documento da sala, participantes nem respostas.
+    const dados = { id:r.id, edicao:r.edicao, inicio:r.inicio, fase:r.encerrada ? "encerrada" : e.fase,
+      placar:r.placar, encerrada:r.encerrada };
+    for (const k of contadores) dados[k] = r[k];
+    const a = e.ultimo;
+    if (a && Object.keys(dados).every(k => dados[k] === a[k])) return;
+    const urgente = !a || a.fase !== dados.fase || a.pausasRede !== dados.pausasRede ||
+      a.retomadas !== dados.retomadas || a.pausasManuais !== dados.pausasManuais;
+    const falta = e.proximo - ms();
+    if (!forcar && !urgente && falta > 0) {
+      if (!e.aguardar) e.aguardar = setTimeout(proteger(() => {
+        e.aguardar = null;
+        if (e === envio) publicar();
+      }), falta);
+      return;
+    }
+    clearTimeout(e.aguardar); e.aguardar = null;
+    if (a) e.tentativas = 0;
+    e.ultimo = dados;
+    e.proximo = ms() + intervalo;
+    gravar(e, dados);
+  }
+  function acompanhar(d) {
+    if (!atual || atual.inicio < dia || atual.inicio >= fim || d.autoridade !== "mestre" || !autorizado(d.mestre)) return;
+    if (envio?.id !== atual.id) {
+      clearTimeout(envio?.aguardar);
+      envio = { id:atual.id, uid:d.mestre, proximo:0, tentativas:0 };
+    }
+    if (envio.uid !== d.mestre) return;
+    envio.fase = d.snap?.treino || d.fase === "treino-fim" ? "treino" : d.fase;
+    publicar();
+  }
+  addEventListener("pagehide", proteger(() => publicar(true)));
   function observar(d, edicao, inicio, pulsos, C, agora) {
     if (!abrir(edicao, inicio)) return;
     if (d.ativa === false || d.fase === "encerrada") return encerrar(edicao, inicio);
     presencas(d, pulsos, C, agora);
     estado(d.snap, C);
-    salvar();
+    salvar(); acompanhar(d);
   }
   function confirmar(edicao, inicio, tempos) {
     if (atual?.edicao !== edicao || atual.inicio !== inicio || atual.encerrada || ignorar === atual.id) return;
@@ -162,12 +227,12 @@
       atual.maxMs = Math.max(atual.maxMs, dt);
       if (dt > 3000) atual.lentas++;
     }
-    salvar();
+    salvar(); publicar();
   }
   function encerrar(edicao, inicio) {
     if (atual?.edicao !== edicao || atual.inicio !== inicio) return;
     atual.encerrada = true;
-    salvar(); sinais.clear(); partida = pausa = undefined; semObservacaoAte = 0;
+    salvar(); publicar(true); sinais.clear(); partida = pausa = undefined; semObservacaoAte = 0;
   }
   function exibir() {
     if (!caixa) {

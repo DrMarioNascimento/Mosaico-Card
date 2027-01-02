@@ -137,6 +137,52 @@ service cloud.firestore {
         allow delete: if colecaoValida(col) && podeLimpar(sala(col,cod));
       }
     }
+    // Resumos de 02/01/2027. Sem código, UID, nomes, e-mails ou conteúdo das jogadas.
+    // Diagnóstico em um sentido. O console administrativo continua sujeito ao IAM do projeto.
+    match /diagnosticos_20270102/{chave} {
+      function contador(n, limite) {
+        return n is int && n >= 0 && n <= limite;
+      }
+      function inicioDaColeta() {
+        return timestamp.date(2027, 1, 2) + duration.value(3,'h');
+      }
+      function janelaValida(inicio) {
+        let base = inicioDaColeta();
+        return inicio is int && inicio >= base.toMillis()
+          && inicio < (base + duration.value(24,'h')).toMillis()
+          && inicio <= request.time.toMillis()
+          && request.time < base + duration.value(30,'h');
+      }
+      function diagnosticoValido(d) {
+        return mestreAutorizado() && d.keys().hasOnly([
+            'id','edicao','inicio','recebido','fase','pico','confirmacoes','totalMs','maxMs','lentas',
+            'quedas','voltas','pausasRede','retomadas','pausasManuais','pausaMs','placar','encerrada'])
+          && d.id is string && d.id.matches('^[a-f0-9]{32}$')
+          && chave == hashing.sha256(d.id + ':' + request.auth.uid).toHexString().lower()
+          && d.edicao in ['nt','cinema','lugares'] && janelaValida(d.inicio)
+          && d.recebido == request.time
+          && d.fase in ['lobby','deal','fechamento','judge','treino','encerrada']
+          && d.placar is bool && d.encerrada is bool && d.encerrada == (d.fase == 'encerrada')
+          && contador(d.pico,12) && contador(d.confirmacoes,100000)
+          && contador(d.totalMs,17280000000) && contador(d.maxMs,172800000)
+          && d.maxMs <= d.totalMs && contador(d.lentas,d.confirmacoes)
+          && contador(d.quedas,100000) && contador(d.voltas,100000)
+          && contador(d.pausasRede,100000) && contador(d.retomadas,100000)
+          && contador(d.pausasManuais,100000) && contador(d.pausaMs,172800000);
+      }
+      function mesmoResumo(d, anterior) {
+        return d.id == anterior.id && d.inicio == anterior.inicio && d.edicao == anterior.edicao
+          && (!anterior.encerrada || d.encerrada) && (!anterior.placar || d.placar)
+          && d.pico >= anterior.pico && d.confirmacoes >= anterior.confirmacoes
+          && d.totalMs >= anterior.totalMs && d.maxMs >= anterior.maxMs && d.lentas >= anterior.lentas
+          && d.quedas >= anterior.quedas && d.voltas >= anterior.voltas
+          && d.pausasRede >= anterior.pausasRede && d.retomadas >= anterior.retomadas
+          && d.pausasManuais >= anterior.pausasManuais && d.pausaMs >= anterior.pausaMs;
+      }
+      allow create: if diagnosticoValido(request.resource.data);
+      allow update: if diagnosticoValido(request.resource.data) && mesmoResumo(request.resource.data, resource.data);
+      allow read, delete: if false;
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }
